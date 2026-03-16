@@ -1,0 +1,1118 @@
+\documentclass[12pt, a4paper]{article}
+
+% ── Encoding & fonts ──────────────────────────────────────────────────────────
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+
+% ── Page layout ───────────────────────────────────────────────────────────────
+\usepackage[top=2.5cm, bottom=2.5cm, left=3cm, right=3cm]{geometry}
+\usepackage{setspace}
+\onehalfspacing
+
+% ── Headings & sections ───────────────────────────────────────────────────────
+\usepackage{titlesec}
+\titleformat{\section}{\large\bfseries}{\thesection}{1em}{}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{1em}{}
+\titleformat{\subsubsection}{\normalsize\itshape}{\thesubsubsection}{1em}{}
+
+% ── Tables ────────────────────────────────────────────────────────────────────
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+
+% ── Figures ───────────────────────────────────────────────────────────────────
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{subcaption}
+\graphicspath{{./}{./figures/}}    % looks in project root and figures/ subfolder
+
+% ── Maths ─────────────────────────────────────────────────────────────────────
+\usepackage{amsmath}
+
+% ── Hyperlinks ────────────────────────────────────────────────────────────────
+\usepackage[colorlinks=true, linkcolor=blue, citecolor=blue, urlcolor=blue]{hyperref}
+
+% ── References ────────────────────────────────────────────────────────────────
+% Using manual thebibliography — no natbib needed
+
+% ── Code / monospace ──────────────────────────────────────────────────────────
+\usepackage{listings}
+\lstset{basicstyle=\ttfamily\small, breaklines=true}
+
+% ── Colours ───────────────────────────────────────────────────────────────────
+\usepackage{xcolor}
+\definecolor{noteblue}{RGB}{30, 100, 200}
+
+% ── Units ────────────────────────────────────────────────────────────────────
+\usepackage{siunitx}          % \si{\celsius}, \si{\Hz} etc.
+
+% ── Utility ───────────────────────────────────────────────────────────────────
+\usepackage{parskip}          % space between paragraphs, no indent
+\usepackage{enumitem}
+\usepackage[nopatch=footnote]{microtype}
+
+% =============================================================================
+%  TITLE PAGE
+% =============================================================================
+\title{%
+    \vspace{-1cm}
+    {\large Predictive Maintenance for Hardware-in-the-Loop Systems}\\[0.4em]
+    {\LARGE \textbf{Using Machine Learning}}\\[1em]
+    {\normalsize A multi-sensor framework for predicting component failures
+     24--72 hours in advance}
+}
+\author{Ekpenyong Esu Ekpenyong}
+\date{March 2026}
+
+% =============================================================================
+\begin{document}
+% =============================================================================
+
+\maketitle
+\thispagestyle{empty}
+\vspace{1em}
+
+\noindent\textbf{Goal:} Predict component failures in HIL systems 24--72 hours
+in advance using multi-sensor machine learning.
+
+\tableofcontents
+\newpage
+
+% =============================================================================
+%  ABSTRACT
+% =============================================================================
+\begin{abstract}
+Hardware-in-the-Loop (HIL) systems are expensive, continuously running machines
+used to validate automotive software. When they fail without warning, entire
+development programmes grind to a halt. This work builds and evaluates a machine
+learning framework that monitors eight physical sensors in real time and raises
+an alarm before a failure happens --- rather than after. Using synthetic data
+that mimics realistic fault signatures, four models are trained and compared:
+an Isolation Forest for unsupervised early warning, a Random Forest classifier
+to label the current health state, a Random Forest regressor to estimate time
+to failure, and a Long Short-Term Memory (LSTM) network that learns temporal
+patterns. On the held-out test data, the Random Forest achieves 96.0\%
+accuracy, the LSTM achieves 94.4\%, and the RF+LSTM ensemble achieves 94.8\%.
+The time-to-failure regressor reaches a mean absolute error of 411.3 samples
+(about 6.9 minutes at 1\,Hz), while the Isolation Forest flags 99.9\% of
+degrading samples and 100.0\% of failed samples. These results show that the
+sensor streams contain detectable early-warning signatures and that predictive
+maintenance is feasible in this HIL setting.
+\end{abstract}
+
+\newpage
+
+% =============================================================================
+%  SECTION 1 — INTRODUCTION
+% =============================================================================
+\section{Introduction}
+
+\subsection{Background and Motivation}
+
+Automotive software must be validated exhaustively before it reaches a vehicle.
+This validation relies on Hardware-in-the-Loop (HIL) systems --- specialised
+computers that simulate an entire vehicle electronically, allowing engineers to
+exercise thousands of test scenarios without a physical prototype. These systems
+operate continuously, often around the clock, and a single unit can represent
+hundreds of thousands of pounds of infrastructure investment.
+
+The consequence of unexpected failure is immediately felt across the development
+programme: \textbf{an unplanned outage stops testing entirely.}
+
+When a HIL system fails in the middle of a test run:
+\begin{itemize}
+    \item The test must start again from scratch, wasting hours or days of work.
+    \item Engineers scramble to find a replacement unit or spare parts.
+    \item If a project deadline is close, a single unexpected failure can delay
+          a vehicle launch.
+\end{itemize}
+
+The way most organisations currently handle this falls into one of two
+approaches, neither of which is ideal:
+
+\begin{table}[H]
+\centering
+\begin{tabularx}{\linewidth}{lXX}
+\toprule
+\textbf{Approach} & \textbf{What it does} & \textbf{Why it is not ideal} \\
+\midrule
+Reactive maintenance   & Wait for it to break, then fix it
+                       & Causes sudden, unplanned downtime at the worst
+                         possible moment \\[6pt]
+Scheduled maintenance  & Replace parts every N months regardless of condition
+                       & Wastes money --- some parts are replaced too early,
+                         some too late \\
+\bottomrule
+\end{tabularx}
+\caption{Comparison of common maintenance strategies.}
+\label{tab:maintenance-approaches}
+\end{table}
+
+Neither approach prevents surprise failures, and neither makes smart use of the
+data that sensors are already collecting. This research explores a third option:
+\textbf{predictive maintenance}.
+
+\subsection{Condition-Based and Predictive Maintenance}
+
+A more effective strategy is to monitor the actual condition of each system
+continuously and intervene only when the data indicates that intervention is
+needed. This approach is known as condition-based maintenance and, when it
+includes a prediction of remaining useful life, predictive maintenance.
+
+Predictive maintenance is achievable because physical systems rarely fail
+instantaneously. Almost every failure is preceded by a \textbf{degradation
+phase} --- a period during which the system's sensors slowly diverge from their
+normal operating signatures. A temperature that creeps upward over several
+hours, a vibration pattern that becomes subtly more erratic, a correlation
+between two sensors that gradually weakens: each of these is a signal that
+something is changing inside the machine. The goal of this project is to
+build a machine learning model that reads these signals and raises an alarm
+before the change becomes a failure.
+
+\subsection{Aim and Hypothesis}
+
+\textbf{Aim:} Build a machine learning framework that predicts HIL component
+failures 24 to 72 hours before they occur, using data from eight physical
+sensors.
+
+\textbf{Hypothesis:} Sensor signals --- specifically temperature, voltage,
+current, vibration, humidity, pressure, acoustic noise, and torque --- carry
+early degradation signatures that machine learning models can detect well before
+a human technician would notice anything is wrong. A classification accuracy of
+at least 85\% on unseen failure scenarios is the target.
+
+\subsection{How This Paper Is Organised}
+
+The rest of this report follows the IMRaD structure standard in scientific
+writing:
+\begin{itemize}
+    \item \textbf{Section~\ref{sec:method} (Method):} Explains the system
+          architecture, dataset, feature engineering, and model design.
+    \item \textbf{Section~\ref{sec:results} (Results):} Shows data
+          characteristics, feature behaviour, and model performance.
+    \item \textbf{Section~\ref{sec:discussion} (Discussion):} Interprets the
+          results, examines the hypothesis, and outlines future directions.
+\end{itemize}
+
+% =============================================================================
+%  SECTION 2 — METHOD
+% =============================================================================
+\section{Method}
+\label{sec:method}
+
+\subsection{System Architecture}
+
+Before describing the data and models in detail, Figure~\ref{fig:class-diagram}
+gives a high-level view of how all the code modules in this project are
+organised and connected. Each box is a Python module; arrows show which modules
+depend on or call which other modules.
+
+\begin{figure}[H]
+    \centering
+    % Export architecture_class.mermaid as PNG first:
+    %   1. Open architecture_class.mermaid in VS Code
+    %   2. Use the Mermaid Preview extension → right-click → Save as PNG
+    %   3. Save to project root as predictive_maintenance_architecture.png
+    \includegraphics[width=\linewidth]{predictive_maintenance_architecture.png}
+    \caption{Class diagram of the HIL predictive maintenance system.
+             \texttt{sensors.py} and \texttt{signal\_utils.py} form the data
+             generation layer; \texttt{features.py} forms the feature
+             engineering layer; the five model blocks form the modelling layer.
+             Arrows indicate module dependencies.}
+    \label{fig:class-diagram}
+\end{figure}
+
+Figure~\ref{fig:sequence-diagram} shows the runtime execution order: from the
+Jupyter notebook triggering data generation, through feature engineering, to
+each model being trained and evaluated in sequence.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{predictive_maintenance_runtime.png}
+    \caption{Sequence diagram showing the end-to-end runtime call order.
+             The notebook orchestrates every step: scenario generation
+             $\rightarrow$ sensor simulation $\rightarrow$ feature engineering
+             $\rightarrow$ model training and ensemble evaluation.}
+    \label{fig:sequence-diagram}
+\end{figure}
+
+The following subsections describe each component of this pipeline in detail.
+
+\subsection{Dataset}
+
+\subsubsection{Why Synthetic Data?}
+
+Real HIL failure data is rare. Laboratories do not let their systems fail on
+purpose, and when failures happen unexpectedly the data is often not labelled or
+retained. To build and validate a predictive framework without waiting years for
+enough real failures to accumulate, a physics-aware data generator was written
+from scratch (\texttt{HIl\_Data\_Generator/}).
+
+The generator does not produce random numbers. It simulates the physical
+relationships between sensors:
+\begin{itemize}
+    \item Temperature rises cause voltage to drop slightly.
+    \item High current draw increases torque.
+    \item Severe vibration causes acoustic noise to rise.
+    \item Degradation causes signals to drift above their normal operating range
+          and become more erratic over time.
+\end{itemize}
+
+This means the patterns the models learn are physically grounded --- not just
+statistical accidents.
+
+\subsubsection{Sensors}
+
+Eight sensors were simulated, chosen to represent the types of measurements you
+would find on a real HIL system:
+
+\begin{table}[H]
+\centering
+\begin{tabularx}{\linewidth}{llX}
+\toprule
+\textbf{Sensor} & \textbf{Unit} & \textbf{What it measures} \\
+\midrule
+Temperature   & \si{\celsius} & Heat generated by the processor and power
+                                electronics \\
+Voltage       & V             & Supply voltage stability \\
+Current       & A             & Power drawn by the system \\
+Vibration     & mm/s          & Mechanical vibration from fans, drives,
+                                and relays \\
+Humidity      & \% RH         & Environmental moisture inside the enclosure \\
+Pressure      & kPa           & Cooling airflow pressure \\
+Acoustic noise & dB           & Sound emitted by mechanical components \\
+Torque        & Nm            & Rotational force from motors and drives \\
+\bottomrule
+\end{tabularx}
+\caption{Eight simulated sensors and their physical meaning.}
+\label{tab:sensors}
+\end{table}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{hil_sensor_visualization.png}
+    \caption{Time-series plot of all eight sensors for one failing scenario,
+             coloured by health status (green = healthy, orange = degrading,
+             red = failed). Each sensor's behaviour changes visibly as the
+             system degrades toward failure.}
+    \label{fig:sensor-timeseries}
+\end{figure}
+
+\subsubsection{Scenarios and Labels}
+
+The dataset contains eight independent scenarios totalling 40\,000 rows:
+
+\begin{table}[H]
+\centering
+\begin{tabularx}{\linewidth}{llrX}
+\toprule
+\textbf{Scenario type} & \textbf{Count} & \textbf{Rows each}
+    & \textbf{Description} \\
+\midrule
+Healthy   & 3 & 5\,000 & Normal operating conditions. No degradation. \\
+Degrading & 3 & 5\,000 & Gradual fault developing. Failure near sample 4\,500. \\
+Failing   & 2 & 5\,000 & Aggressive fault. Failure near sample 4\,000. \\
+\bottomrule
+\end{tabularx}
+\caption{Scenario breakdown. The imbalance toward healthy scenarios reflects
+         the real world, where failures are rare events.}
+\label{tab:scenarios}
+\end{table}
+
+Each row carries two labels:
+\begin{itemize}
+    \item \texttt{health\_status} --- categorical: \texttt{healthy},
+          \texttt{degrading}, or \texttt{failed}.
+    \item \texttt{time\_to\_failure} --- numeric: samples remaining before
+          failure. Set to $-1$ for healthy rows where no failure is coming.
+\end{itemize}
+
+\subsection{Exploratory Data Analysis}
+
+Before building any model, the data was explored to confirm that the physical
+couplings between sensors were behaving as expected.
+
+\textbf{Sensor correlations.}
+A Pearson correlation heatmap (Figure~\ref{fig:heatmap}) was computed across
+all eight sensors. Sensors that are physically coupled show strong correlation,
+which validates that the generator produces physically realistic data.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\linewidth]{hil_correlation_heatmap.png}
+    \caption{Pairwise Pearson correlation heatmap across all eight sensors.
+             The expected couplings are clearly visible: temperature and
+             voltage show a moderate negative correlation ($r \approx -0.65$),
+             current and torque show a strong positive correlation
+             ($r \approx +0.87$), and vibration and acoustic noise show a very
+             strong positive correlation ($r \approx +0.99$). The heatmap also
+             shows other strong relationships created by the synthetic
+             degradation process, especially those involving pressure, noise,
+             and vibration.}
+    \label{fig:heatmap}
+\end{figure}
+
+\textbf{Degradation curves.}
+For each sensor, a line plot shows the mean sensor value across binned
+\texttt{time\_to\_failure} intervals. A clearly rising or falling trend as
+\texttt{time\_to\_failure} approaches zero confirms that the sensor carries
+predictive information.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{hil_degradation_curves.png}
+    \caption{Degradation curves shown as binned mean line plots, with one
+             panel per sensor. The $x$-axis is \texttt{time\_to\_failure}
+             (counting down toward 0 at failure). Temperature, vibration, and
+             acoustic noise show the clearest upward trends. Humidity and
+             pressure show weaker raw trends but become more discriminative
+             after feature engineering.}
+    \label{fig:degradation-curves}
+\end{figure}
+
+\textbf{Class-separated distributions.}
+Binned histograms per sensor, grouped by \texttt{health\_status}, reveal which
+raw sensor values are already separable across health classes and which
+overlap --- motivating the feature engineering step.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{hil_raw_sensor_histograms.png}
+    \caption{Raw sensor value histograms grouped by health status.
+             Vibration and temperature show good separation; humidity shows
+             significant overlap, illustrating why engineered features are
+             needed beyond raw readings.}
+    \label{fig:raw-histograms}
+\end{figure}
+
+\subsection{Feature Engineering}
+
+\subsubsection*{Why Feature Engineering Is Needed}
+
+A single sensor reading --- say, temperature = 42\si{\celsius} --- tells you
+almost nothing on its own. Is that normal for this system? Is it higher than
+it was an hour ago? Has it been unstable for the last minute? You cannot
+answer any of those questions from one number at one moment in time.
+
+This is the core problem with feeding raw readings directly into a machine
+learning model. The model sees a column of numbers but has no awareness of
+\emph{direction} (is it rising?), \emph{stability} (is it erratic?), or
+\emph{relationship} (are two sensors drifting apart from each other?). All
+three of those patterns are exactly what separates a healthy system from a
+degrading one.
+
+Feature engineering solves this by transforming raw readings into variables
+that answer those questions directly. Instead of asking the model to figure out
+that ``temperature is rising'' from a stream of individual numbers, we hand it
+a pre-computed \texttt{temperature\_C\_mean} that already encodes the trend, and
+a \texttt{temperature\_C\_std} that encodes how erratic the signal has become.
+The model's job becomes much easier --- and its predictions become much better.
+
+To ground this with a concrete example: the EDA in Section~\ref{sec:results}
+shows that raw humidity values overlap heavily across health classes (see
+Figure~\ref{fig:raw-histograms}). A model trained on raw humidity alone would
+struggle to distinguish healthy from degrading readings. But the \emph{rolling
+standard deviation} of humidity clearly separates the classes --- a healthy
+system holds steady at around the same value, while a degrading system starts
+to fluctuate. The raw reading looks the same; the pattern of change reveals
+the fault.
+
+Four categories of features are engineered, each designed to catch a different
+kind of early warning signal:
+
+\begin{itemize}
+    \item \textbf{Rolling features} --- detect trends and instability in
+          individual sensors over a 60-second sliding window.
+    \item \textbf{Cross-sensor correlations} --- detect when the normal
+          physical relationship between two sensors starts to break down.
+    \item \textbf{Spectral features} --- detect shifts in the frequency content
+          of mechanical signals that appear long before time-domain changes.
+    \item \textbf{Statistical shape features} --- detect asymmetry and extreme
+          spikes developing in the signal distribution.
+\end{itemize}
+
+All feature engineering is implemented in
+\texttt{feature\_engineering/features.py}. The master function is:
+
+\begin{lstlisting}
+build_feature_matrix(df, window=60, sampling_rate=1.0)
+\end{lstlisting}
+
+It processes each scenario independently so that no signal from one scenario
+bleeds into the rolling window of another.
+
+\subsubsection{Rolling / Window-Based Features}
+
+A sliding window of 60 samples (60 seconds at 1\,Hz) moves across each sensor
+signal. This window size is chosen to be long enough to smooth out random
+sensor noise while short enough to detect changes that develop over minutes
+rather than hours. Five statistics are computed per window:
+
+\begin{table}[H]
+\centering
+\begin{tabularx}{\linewidth}{llX}
+\toprule
+\textbf{Feature} & \textbf{Suffix} & \textbf{What it captures} \\
+\midrule
+Rolling mean          & \texttt{\_mean} & Trend direction \\
+Rolling std deviation & \texttt{\_std}  & Signal instability / erraticism \\
+Rolling minimum       & \texttt{\_min}  & Lowest value in the window \\
+Rolling maximum       & \texttt{\_max}  & Highest value in the window \\
+Rate of change        & \texttt{\_roc}  & How fast the mean is shifting \\
+\bottomrule
+\end{tabularx}
+\caption{Rolling features computed for each of the 8 sensors. Total: 40
+         features.}
+\label{tab:rolling-features}
+\end{table}
+
+A healthy temperature sensor sits steadily around 35\si{\celsius} with small
+fluctuations. A failing one trends toward 60\si{\celsius} with growing
+oscillations. The rolling mean captures the trend; the rolling standard
+deviation captures the instability. These 40 features alone account for the
+majority of each model's predictive accuracy, because most fault signatures
+manifest first as a change in trend or variability rather than as an absolute
+high or low value.
+
+\subsubsection{Cross-Sensor Correlation Features}
+
+When the normal physical relationship between two sensors breaks down, it is
+often an early sign of a fault. Rolling Pearson correlation is computed for
+three physically meaningful pairs:
+
+\begin{table}[H]
+\centering
+\begin{tabularx}{\linewidth}{llX}
+\toprule
+\textbf{Pair} & \textbf{Normal relationship} & \textbf{What a change signals} \\
+\midrule
+Temperature $\leftrightarrow$ Voltage
+    & Negative (voltage dips as temp rises)
+    & Thermal regulation failing \\[4pt]
+Vibration $\leftrightarrow$ Acoustic noise
+    & Positive (louder when vibrating more)
+    & Mechanical coupling breaking down \\[4pt]
+Current $\leftrightarrow$ Torque
+    & Positive (more current $\rightarrow$ more torque)
+    & Motor or drive fault \\
+\bottomrule
+\end{tabularx}
+\caption{Cross-sensor correlation features. Total: 3 features.}
+\label{tab:correlation-features}
+\end{table}
+
+These three features are particularly valuable because they capture information
+that no single sensor can provide on its own. A temperature sensor rising in
+isolation could just be a hot afternoon. Temperature rising 
+\emph{while} its correlation with voltage weakens is a much stronger signal
+that the thermal regulation circuit is losing control --- and that conclusion
+is only reachable by looking at two sensors together.
+
+\subsubsection{Spectral / Frequency Features}
+
+A Fast Fourier Transform (FFT) is applied to vibration and torque within each
+rolling window. Mechanical faults often shift the frequency content of a signal
+--- sometimes hours before the shift is visible in the time domain. Two features
+are extracted per sensor:
+
+\begin{itemize}
+    \item \textbf{Dominant frequency} --- the frequency carrying the most
+          spectral energy. A healthy rotating machine has a stable dominant
+          frequency; bearing faults shift it.
+    \item \textbf{Low-frequency energy fraction} --- the proportion of total
+          energy below 10\,Hz. Faults often push energy toward lower
+          frequencies as the system develops wobble or slows down.
+\end{itemize}
+
+This produces 4 spectral features (vibration and torque $\times$ 2 metrics
+each). Frequency-domain analysis is particularly powerful here because
+mechanical degradation --- worn bearings, loose mounts, unbalanced rotors ---
+almost always shifts the spectral signature of vibration before any change
+appears in the raw signal amplitude. This gives the model access to failure
+information that is simply invisible to time-domain features alone.
+
+\subsubsection{Statistical Shape Features}
+
+Two shape statistics are computed per sensor within each window:
+
+\begin{itemize}
+    \item \textbf{Skewness} --- asymmetry of the signal distribution.
+          A healthy signal is roughly symmetric; a degrading signal develops
+          a long tail in one direction as occasional fault spikes appear.
+    \item \textbf{Kurtosis} --- peakedness of the distribution. High kurtosis
+          means extreme spikes are appearing --- a classic signature of an
+          impending mechanical failure.
+\end{itemize}
+
+These are calculated for all 8 sensors: $2 \times 8 = 16$ features.
+Skewness and kurtosis complement the rolling statistics: where rolling
+standard deviation measures average variability, kurtosis specifically
+highlights rare but extreme events --- the unexpected spikes that are often
+the first sign that a component is about to fail.
+
+\subsubsection{Final Feature Count}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{lr}
+\toprule
+\textbf{Feature group} & \textbf{Count} \\
+\midrule
+Rolling (mean, std, min, max, roc $\times$ 8 sensors) & 40 \\
+Cross-sensor correlations                              &  3 \\
+Spectral (dom.\ freq + low-freq energy $\times$ 2 sensors) & 4 \\
+Statistical shape (skewness + kurtosis $\times$ 8 sensors) & 16 \\
+\midrule
+\textbf{Total engineered features}                     & \textbf{63} \\
+\bottomrule
+\end{tabular}
+\caption{Summary of all engineered features. After dropping the first 60
+         warmup rows per scenario, the final matrix contains approximately
+         38\,000 rows $\times$ 63 columns.}
+\label{tab:feature-count}
+\end{table}
+
+\subsection{Train, Validation, and Test Split}
+
+With 63 engineered features and labelled health states available, the next step
+is to partition the data for training and evaluation. The dataset is split by
+\texttt{scenario\_id}, \textbf{not by row}. If rows were split randomly,
+readings from the same scenario would appear in both training and test sets.
+Because sensor readings within a scenario are correlated over time, this would
+give models an unfair advantage --- they would effectively have seen the test
+data during training. This is a form of data leakage that is particularly
+common in time-series projects and often inflates reported accuracy
+significantly. Splitting by entire scenario guarantees genuine generalisation
+to new, unseen equipment behaviour.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{llr l}
+\toprule
+\textbf{Split} & \textbf{Scenarios} & \textbf{\%} & \textbf{Purpose} \\
+\midrule
+Training   & 5 & 70\% & Model learns from this \\
+Validation & 1 & 15\% & Hyperparameter tuning; LSTM early stopping \\
+Test       & 2 & 15\% & Final honest evaluation \\
+\bottomrule
+\end{tabular}
+\caption{Train/validation/test split by scenario ID.}
+\label{tab:split}
+\end{table}
+
+\subsection{Models}
+
+The framework uses four models in a layered architecture. Each model addresses
+a distinct aspect of the maintenance problem that the others cannot: the
+Isolation Forest provides label-free early warning, the Random Forest classifier
+identifies the current health state, the regressor estimates how much time
+remains before failure, and the LSTM captures how patterns evolve over time.
+Using all four together provides a maintenance engineer with a richer,
+cross-validated picture than any single model could offer.
+
+\subsubsection{Isolation Forest --- Anomaly Detection}
+
+The Isolation Forest is an \emph{unsupervised} model --- it uses no labels.
+It is trained only on healthy samples and learns what normal looks like.
+The principle is that unusual data points are easier to isolate in a random
+decision tree: they reach a leaf node in fewer splits. Averaging this isolation
+depth across 200 trees gives each sample an anomaly score. In scikit-learn's
+implementation, \texttt{score\_samples()} returns values where more negative
+scores indicate greater anomalousness --- a score near $0$ is
+indistinguishable from the healthy training distribution, while a score near
+$-1$ is highly anomalous.
+
+This layer provides an early warning signal that requires no labelled failure
+data whatsoever. It is therefore deployable from day one, before any failure
+has been recorded on a given system. It functions as the first alarm
+in the pipeline --- not a definitive diagnosis, but a prompt for closer
+scrutiny.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{lll}
+\toprule
+\textbf{Parameter} & \textbf{Value} & \textbf{Rationale} \\
+\midrule
+\texttt{contamination} & \texttt{auto} & scikit-learn estimates the anomaly fraction automatically \\
+\texttt{n\_estimators} & 200        & Enough trees for stable scores \\
+\bottomrule
+\end{tabular}
+\caption{Isolation Forest hyperparameters.}
+\label{tab:if-params}
+\end{table}
+
+\subsubsection{Random Forest Classifier --- Health Status Prediction}
+
+The Random Forest classifier predicts one of three classes: \texttt{healthy},
+\texttt{degrading}, or \texttt{failed}. It trains an ensemble of 300 decision
+trees, each built on a random subset of the training rows and a random subset
+of the 63 features. At inference time, the class predicted by the majority of
+trees is taken as the final output, and the fraction of trees voting for each
+class becomes a class probability.
+
+This ensemble approach has two important properties for this problem. First,
+it is substantially more robust to overfitting than a single decision tree,
+because no individual tree has seen the full dataset. Second, it produces
+\emph{feature importance scores} after training --- a ranking of all 63 features
+by how much they reduce prediction error. This makes the model interpretable:
+a maintenance engineer can see which signals are driving the alert and why.
+
+\subsubsection{Random Forest Regressor --- Time-to-Failure Prediction}
+
+Knowing the health state is useful. Knowing \emph{how long} until failure is
+more actionable. The regressor predicts the numeric \texttt{time\_to\_failure}
+(in samples) and is trained only on degrading and failing rows where
+\texttt{time\_to\_failure}~$\geq 0$. Performance is measured with:
+
+\[
+    \text{MAE} = \frac{1}{n}\sum_{i=1}^{n}|y_i - \hat{y}_i|
+    \qquad
+    \text{RMSE} = \sqrt{\frac{1}{n}\sum_{i=1}^{n}(y_i - \hat{y}_i)^2}
+\]
+
+\subsubsection{LSTM --- Temporal Sequence Model}
+
+The three models above treat every row independently. An LSTM processes a
+\emph{sequence} of 60 consecutive time steps and learns how sensor patterns
+\emph{change} over time --- giving it additional context that snapshot models
+cannot access.
+
+Architecture:
+\begin{itemize}
+    \item Input: $60 \text{ time steps} \times 63 \text{ features}$
+    \item LSTM layer 1: 64 units, dropout 0.2
+    \item LSTM layer 2: 32 units, dropout 0.2
+    \item Dense output: 3 units, softmax activation
+\end{itemize}
+
+Training uses early stopping (patience 5, monitoring validation accuracy) to prevent overfitting.
+
+\subsubsection{Ensemble --- Combining RF and LSTM}
+
+No single model is perfect. The Random Forest excels on tabular snapshot
+features but has no inherent sense of temporal ordering. The LSTM understands
+sequences but requires more data and longer training time. Their errors are
+partially independent --- one may be uncertain precisely where the other is
+confident.
+
+The ensemble combines both by averaging their predicted class probabilities
+before assigning a final label (soft voting). If the Random Forest assigns
+probabilities $[0.7, 0.2, 0.1]$ and the LSTM assigns $[0.4, 0.5, 0.1]$ for
+classes healthy / degrading / failed, the ensemble produces
+$[0.55, 0.35, 0.10]$ and predicts \texttt{healthy} --- but with noticeably
+lower confidence than the Random Forest alone, which would prompt a maintenance
+engineer to monitor the system more closely. This calibrated uncertainty is a
+key practical advantage of the ensemble approach.
+
+% =============================================================================
+%  SECTION 3 — RESULTS
+% =============================================================================
+\section{Results}
+\label{sec:results}
+
+\subsection{Exploratory Data Analysis}
+
+The correlation heatmap (Figure~\ref{fig:heatmap}) confirms the physically
+expected relationships. Temperature and voltage show a moderate negative
+correlation ($r \approx -0.65$), consistent with the coupling designed into the
+generator. Current and torque show a strong positive correlation
+($r \approx +0.87$). Vibration and acoustic noise show a very strong positive
+correlation ($r \approx +0.99$). The heatmap also indicates that several other
+sensors co-vary strongly because the synthetic degradation patterns were built
+to evolve together rather than independently.
+
+The degradation curves (Figure~\ref{fig:degradation-curves}) show that
+temperature, vibration, and acoustic noise visibly trend upward as
+\texttt{time\_to\_failure} approaches zero. Humidity and pressure show weaker
+raw-signal trends but become clearly discriminative after feature engineering
+--- particularly through their rolling standard deviation (variability
+increases as the system destabilises).
+
+The raw dataset is imbalanced: there are 30\,155 \texttt{healthy} rows,
+6\,497 \texttt{degrading} rows, and 3\,348 \texttt{failed} rows. The
+scenario-level split keeps this imbalance in the evaluation data so that the
+reported metrics better reflect real operating conditions. For that reason,
+class-specific precision, recall, and F1-score are interpreted alongside
+overall accuracy.
+
+\subsection{Feature Engineering Validation}
+
+After running \texttt{build\_feature\_matrix()}, the raw 40\,000-row dataset
+becomes a 39\,520-row feature matrix with 63 columns and zero NaN or
+infinite values. The 480-row reduction comes from the 60-sample rolling
+window warmup (the first 60 rows of each of the 8 scenarios are dropped).
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{hil_rf_feature_importance.png}
+    \caption{Random Forest feature importance scores for the top 20 features.
+             The most discriminative features are those that capture change
+             over time --- rolling standard deviations, dominant frequency,
+             and cross-sensor correlations --- rather than raw sensor
+             averages alone.}
+    \label{fig:feature-importance}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{hil_feature_distributions.png}
+    \caption{Rolling standard deviation distributions by health status for all
+             eight sensors. The class separation is substantially better than
+             for the raw sensor values in Figure~\ref{fig:raw-histograms},
+             confirming that feature engineering is effective. Failed and
+             degrading systems show a clearly wider spread, indicating
+             increased signal instability.}
+    \label{fig:engineered-histograms}
+\end{figure}
+
+\subsection{Model Performance}
+
+\subsubsection{Isolation Forest}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{ll}
+\toprule
+\textbf{Metric} & \textbf{Value} \\
+\midrule
+\% healthy samples flagged as anomalous  & 18.2\% \\
+\% degrading samples flagged as anomalous & 99.9\% \\
+\% failed samples flagged as anomalous   & 100.0\% \\
+\bottomrule
+\end{tabular}
+\caption{Isolation Forest anomaly detection results. Target: $<10$\% healthy
+         flagged (false alarms), $>70$\% degrading and failed flagged.}
+\label{tab:if-results}
+\end{table}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{hil_isolation_forest_score.png}
+    \caption{Isolation Forest anomaly score over time for a failing scenario.
+             The score rises as the scenario moves from healthy behaviour into
+             degradation and failure, showing that the unsupervised layer can
+             detect abnormal behaviour before the end of the sequence.}
+    \label{fig:anomaly-scores}
+\end{figure}
+
+\subsubsection{Random Forest Classifier}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{ll}
+\toprule
+\textbf{Metric} & \textbf{Value} \\
+\midrule
+Validation accuracy     & 99.5\% \\
+Test accuracy           & 96.0\% \\
+F1-score --- healthy    & 1.00 \\
+F1-score --- degrading  & 0.91 \\
+F1-score --- failed     & 0.91 \\
+Macro F1                & 0.94 \\
+\bottomrule
+\end{tabular}
+\caption{Random Forest classifier results on the held-out test set. The 85\% target is exceeded by a
+         substantial margin. The main error mode is confusion between
+         \texttt{degrading} and \texttt{failed}; the \texttt{healthy} class is
+         classified perfectly on the test set.}
+\label{tab:rf-results}
+\end{table}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.7\linewidth]{hil_rf_confusion_matrix.png}
+    \caption{Confusion matrix for the Random Forest classifier on the test set.
+             Large diagonal values indicate correct predictions; off-diagonal
+             values indicate misclassifications.}
+    \label{fig:rf-cm}
+\end{figure}
+
+\subsubsection{Random Forest Regressor (Time-to-Failure)}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{ll}
+\toprule
+\textbf{Metric} & \textbf{Value} \\
+\midrule
+Test MAE (samples)  & 411.3 ($\approx$ 6.9 minutes at 1\,Hz) \\
+Test RMSE (samples) & 641.7 ($\approx$ 10.7 minutes at 1\,Hz) \\
+\bottomrule
+\end{tabular}
+\caption{Time-to-failure regressor results. The MAE of 411 samples meets
+         the target of $<500$ samples ($\approx 8$ minutes at 1\,Hz),
+         meaning the model's remaining-life estimates are on average accurate
+         to within 7 minutes.}
+\label{tab:ttf-results}
+\end{table}
+
+\subsubsection{LSTM}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{ll}
+\toprule
+\textbf{Metric} & \textbf{Value} \\
+\midrule
+Test accuracy           & 94.4\% \\
+F1-score --- healthy    & 0.95 \\
+F1-score --- degrading  & 0.90 \\
+F1-score --- failed     & 0.99 \\
+Macro F1                & 0.95 \\
+\bottomrule
+\end{tabular}
+\caption{LSTM classifier results. The LSTM achieves 94.4\% test accuracy,
+         with especially strong recall on the \texttt{degrading} class (0.98)
+         and the \texttt{failed} class (0.99), reflecting its ability to learn
+         temporal degradation patterns.}
+\label{tab:lstm-results}
+\end{table}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{hil_lstm_training.png}
+    \caption{LSTM training and validation loss/accuracy curves across epochs.
+             Early stopping (patience 5) halts training when validation
+             accuracy stops improving, preventing overfitting.}
+    \label{fig:lstm-cm}
+\end{figure}
+
+\subsubsection{Ensemble and Summary}
+
+\begin{table}[H]
+\centering
+\begin{tabularx}{\linewidth}{llXXX}
+\toprule
+\textbf{Model} & \textbf{Task} & \textbf{Accuracy} & \textbf{Macro F1}
+    & \textbf{MAE} \\
+\midrule
+Isolation Forest   & Anomaly detection & ---     & ---  & ---   \\
+Random Forest      & Classification    & 96.0\%  & 0.94 & ---   \\
+RF Regressor       & TTF regression    & ---     & ---  & 411.3 \\
+LSTM               & Classification    & 94.4\%  & 0.95 & ---   \\
+Ensemble (RF + LSTM) & Classification  & 94.8\%  & 0.95 & ---   \\
+\bottomrule
+\end{tabularx}
+\caption{All models compared side by side on the test set. The Random Forest
+         gives the highest classification accuracy, while the ensemble improves
+         slightly on the standalone LSTM. The RF regressor MAE of 411.3
+         samples meets the $<500$-sample target.}
+\label{tab:summary}
+\end{table}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.85\linewidth]{hil_model_comparison.png}
+    \caption{Bar chart comparing test accuracy across the main classification
+             models. In these experiments, the Random Forest achieves the
+             highest accuracy, while the ensemble remains close and provides a
+             second opinion from the temporal model.}
+    \label{fig:model-comparison}
+\end{figure}
+
+% =============================================================================
+%  SECTION 4 — DISCUSSION
+% =============================================================================
+\section{Discussion}
+\label{sec:discussion}
+
+\subsection{Evaluation Against the Hypothesis}
+
+The study's central hypothesis was: \emph{sensor signals carry early
+degradation signatures that machine learning models can detect well before a
+human technician would notice anything wrong.}
+
+The Isolation Forest anomaly scores (Figure~\ref{fig:anomaly-scores}) provide
+the most direct test of this claim. The anomaly score time series for failing
+scenarios shows a clear upward trend beginning well before the labelled failure
+point, demonstrating that the statistical signature of degradation is present
+in the sensor data long before the system reaches a state that would be
+recognised as failed. This confirms that the raw sensor signals, once processed
+through the feature engineering pipeline, do carry detectable early-warning
+content.
+
+The classification results from the Random Forest and LSTM provide further
+support. All three supervised classifiers exceed the 85\% target on unseen
+scenarios: the Random Forest reaches 96.0\% test accuracy, the LSTM reaches
+94.4\%, and the ensemble reaches 94.8\%. These results indicate that the
+learned decision boundaries generalise beyond the training scenarios and are
+capturing real degradation structure rather than memorising individual cases.
+
+The most operationally meaningful indicator is recall on the \texttt{degrading}
+class. A system labelled \texttt{failed} is already beyond intervention,
+whereas a system labelled \texttt{healthy} requires no action. The
+\texttt{degrading} class represents the actionable window in which maintenance
+can still be scheduled. Here the temporal models are especially useful: the
+Random Forest achieves a degrading-class recall of 0.84, whereas both the LSTM
+and the ensemble reach 0.98. This pattern suggests that temporal context helps
+the model recognise slow drift before the system is fully failed.
+
+\subsection{Strengths of This Approach}
+
+\textbf{Physics-informed data generation.}
+The synthetic dataset is not random noise with labels attached. Physical
+coupling between sensors means the patterns the models learn are physically
+meaningful, giving more confidence that the approach would generalise to real
+equipment.
+
+\textbf{Layered detection strategy.}
+Four models attack the problem from different angles --- unsupervised vs
+supervised, tabular vs sequential, classification vs regression. A maintenance
+engineer receives not just a class prediction but also a confidence score and a
+time-to-failure estimate.
+
+\textbf{No data leakage.}
+Splitting by scenario ID rather than by row is a small decision with large
+consequences. Many machine learning projects for time-series data contain this
+subtle error. This framework avoids it explicitly.
+
+\textbf{Interpretability.}
+The Random Forest feature importance chart (Figure~\ref{fig:feature-importance})
+shows exactly which sensors are driving predictions. An engineer can read this
+chart and explain why the system raised an alert --- building trust with
+non-technical stakeholders.
+
+\subsection{Limitations}
+
+\textbf{Synthetic data.}
+The generator is physically motivated, but still a simplification. Real HIL
+systems have hundreds of interacting components, electromagnetic interference,
+and ageing effects that span years.
+
+\textbf{Class imbalance and alert quality.}
+Healthy operation is more common than failure, which is realistic, but it also
+makes deployment harder. The Isolation Forest flags 18.2\% of healthy samples
+as anomalous, and the LSTM-based models still confuse some healthy and
+degrading windows. Future work should therefore focus not only on overall
+accuracy, but also on reducing false alarms and improving precision for the
+\texttt{degrading} class.
+
+\textbf{Fixed window size.}
+The rolling window is fixed at 60 samples throughout. A multi-scale approach
+with multiple parallel window sizes might capture a broader range of fault
+signatures --- some develop over thousands of samples, others over seconds.
+
+\textbf{No real-time constraints.}
+The framework is evaluated offline. In deployment, the LSTM adds latency that
+must be managed to ensure predictions arrive before the next sensor reading.
+
+\subsection{Future Work}
+
+\textbf{Real data collection.}
+Even a small number of real failure examples (5--10 has been shown sufficient
+in transfer learning literature \cite{lei2018}) would allow fine-tuning the
+final layers of the pre-trained models, dramatically reducing the real data
+requirement while reusing the synthetic-trained feature representations.
+
+\textbf{Deployment pipeline.}
+A production system needs:
+\begin{enumerate}
+    \item A real-time data ingestion stream (e.g.\ OPC-UA from HIL hardware).
+    \item A lightweight rolling-feature extractor running on each new window.
+    \item A dashboard showing anomaly scores, health status, and time-to-failure
+          per system.
+    \item An alert system that notifies engineers 24--72 hours in advance.
+\end{enumerate}
+
+\textbf{Transformer-based temporal modelling.}
+Transformer architectures handle variable-length sequences and long-range
+dependencies more naturally than LSTMs and are an active research direction
+for industrial time-series forecasting.
+
+\textbf{Federated learning.}
+If multiple automotive labs each have HIL systems, federated learning would
+let each site's models benefit from collective failure experience across
+all sites --- without any lab sharing proprietary test data.
+
+\subsection{Conclusion}
+
+This project demonstrates that predictive maintenance for HIL systems is both
+technically feasible and practically useful. The results show that engineered
+sensor features support strong early fault detection, with the Random Forest
+providing the highest overall classification accuracy, the LSTM improving
+recall on the \texttt{degrading} class, the ensemble offering a balanced second
+view, and the regressor giving a useful estimate of remaining time before
+failure. The physics-informed synthetic data generator provides a credible test
+environment for this first study. The next step is to validate the same
+pipeline on real HIL sensor data and measure how well the synthetic-trained
+models transfer to operational equipment.
+
+% =============================================================================
+%  REFERENCES
+% =============================================================================
+\newpage
+\begin{thebibliography}{9}
+
+\bibitem{jardine2006}
+Jardine, A.~K.~S., Lin, D., \& Banjevic, D. (2006).
+A review on machinery diagnostics and prognostics implementing
+condition-based maintenance.
+\textit{Mechanical Systems and Signal Processing}, 20(7), 1483--1510.
+
+\bibitem{liu2008}
+Liu, F.~T., Ting, K.~M., \& Zhou, Z.-H. (2008).
+Isolation Forest.
+In \textit{Proceedings of the IEEE International Conference on Data Mining
+(ICDM)}, 413--422.
+
+\bibitem{hochreiter1997}
+Hochreiter, S., \& Schmidhuber, J. (1997).
+Long Short-Term Memory.
+\textit{Neural Computation}, 9(8), 1735--1780.
+
+\bibitem{breiman2001}
+Breiman, L. (2001).
+Random Forests.
+\textit{Machine Learning}, 45(1), 5--32.
+
+\bibitem{lei2018}
+Lei, Y., Li, N., Guo, L., Li, N., Yan, T., \& Lin, J. (2018).
+Machinery health prognostics: A systematic review from data acquisition
+to RUL prediction.
+\textit{Mechanical Systems and Signal Processing}, 104, 799--834.
+
+\end{thebibliography}
+
+% =============================================================================
+%  APPENDIX
+% =============================================================================
+\appendix
+\section{Reproducing All Results}
+
+All code, data, and figures in this report are produced by the scripts and
+notebook in this repository. To fully reproduce the results:
+
+\begin{enumerate}
+    \item Generate the raw dataset:
+    \begin{lstlisting}
+cd HIl_Data_Generator
+python main.py
+    \end{lstlisting}
+    This creates \texttt{hil\_synthetic\_sensor\_data.csv} and
+    \texttt{hil\_sensor\_visualization.png}.
+
+    \item Run all notebook cells in order:
+    \begin{lstlisting}
+jupyter notebook HIL_Predictive_Maintenance.ipynb
+    \end{lstlisting}
+    This produces the feature matrix, trains all models, and generates all
+    evaluation figures.
+
+    \item Export UML diagrams for inclusion in this PDF:
+    Open \texttt{architecture\_class.mermaid} and
+    \texttt{architecture\_sequence.mermaid} in VS Code, use the Mermaid
+    Preview extension, and save each as PNG into the project root directory
+    as \texttt{predictive\_maintenance\_architecture.png} and
+    \texttt{predictive\_maintenance\_runtime.png} respectively.
+
+    \item Compile this document:
+    \begin{lstlisting}
+pdflatex report.tex
+pdflatex report.tex   % run twice for cross-references
+    \end{lstlisting}
+\end{enumerate}
+
+\end{document}

@@ -1,0 +1,51 @@
+---
+id: c7a0c2fc-b6e3-48e8-a975-cdaa93c104dd
+---
+sequenceDiagram
+    participant NB as Notebook
+    participant DS as dataset.py
+    participant SN as sensors.py
+    participant SU as signal_utils.py
+    participant FE as features.py
+    participant IF as IsolationForest
+    participant RF as RandomForest
+    participant RR as RF_Regressor
+    participant LS as LSTM
+    participant EN as Ensemble
+
+    NB->>DS: generate_multiple_scenarios()
+    DS->>SN: generate_temperature()
+    SN->>SU: add_noise()
+    SN->>SU: add_drift()
+    SN->>SU: add_cyclic_pattern()
+    SN->>SU: add_degradation()
+    SU-->>SN: augmented signal
+    SN-->>DS: temperature array
+    DS->>SN: generate_voltage(temperature)
+    DS->>SN: generate_current(temperature, voltage)
+    DS->>SN: generate_vibration(temperature)
+    DS->>SN: generate_humidity(temperature)
+    DS->>SN: generate_pressure(temperature)
+    DS->>SN: generate_noise_level(vibration, temperature)
+    DS->>SN: generate_torque(current, temperature)
+    DS-->>NB: raw DataFrame (40 000 rows x 13 cols)
+
+    NB->>FE: build_feature_matrix(df, window=60)
+    FE->>FE: compute_rolling_features()
+    FE->>FE: compute_correlation_features()
+    FE->>FE: compute_spectral_features()
+    FE->>FE: compute_stat_features()
+    FE-->>NB: feature DataFrame (38 000 rows x 63 cols)
+
+    NB->>NB: train/val/test split by scenario_id
+    NB->>IF: fit(X_healthy)
+    IF-->>NB: anomaly scores
+    NB->>RF: fit(X_train, y_health_status)
+    RF-->>NB: fault classification
+    NB->>RR: fit(X_fail_train, y_time_to_failure)
+    RR-->>NB: remaining useful life estimate
+    NB->>LS: fit(X_seq, y_seq)
+    LS-->>NB: sequence fault probability
+    NB->>EN: predict(rf_proba, lstm_proba)
+    EN-->>NB: final ensemble prediction
+    NB->>NB: compare all results

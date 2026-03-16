@@ -1,0 +1,84 @@
+---
+id: bdb40602-c0fe-46b4-84ac-3852b97376c2
+---
+classDiagram
+    class signal_utils {
+        +add_noise(signal_data, noise_level) ndarray
+        +add_drift(signal_data, drift_rate) ndarray
+        +add_cyclic_pattern(base_signal, period, amplitude) ndarray
+        +add_degradation(signal_data, failure_point, degradation_rate) ndarray
+    }
+
+    class sensors {
+        +generate_temperature(num_samples, time, sampling_rate) ndarray
+        +generate_voltage(num_samples, time, sampling_rate) ndarray
+        +generate_current(num_samples, time, sampling_rate) ndarray
+        +generate_vibration(num_samples, time, sampling_rate) ndarray
+        +generate_humidity(num_samples, time, sampling_rate) ndarray
+        +generate_pressure(num_samples, time, sampling_rate) ndarray
+        +generate_noise_level(num_samples, time, sampling_rate) ndarray
+        +generate_torque(num_samples, time, sampling_rate) ndarray
+    }
+
+    class dataset {
+        +generate_complete_dataset(num_samples, sampling_rate) DataFrame
+        +generate_multiple_scenarios(num_healthy, num_degrading, num_failing) DataFrame
+    }
+
+    class visualizer {
+        +visualize_sensor_data(df, scenario_id, save_path) void
+    }
+
+    class features {
+        +SENSOR_COLS : list
+        +build_feature_matrix(df, window, sampling_rate) DataFrame
+        +compute_rolling_features(df, sensor_cols, window) DataFrame
+        +compute_correlation_features(df, window) DataFrame
+        +compute_spectral_features(df, window, sampling_rate) DataFrame
+        +compute_stat_features(df, sensor_cols, window) DataFrame
+        -_dominant_frequency(values, sampling_rate) float
+        -_low_freq_energy(values, sampling_rate, cutoff_hz) float
+    }
+
+    class IsolationForest_Model {
+        +fit(X_healthy) void
+        +predict(X) ndarray
+        +score_samples(X) ndarray
+        +contamination : float
+        +n_estimators : int
+    }
+
+    class RandomForest_Classifier {
+        +fit(X_train, y_train) void
+        +predict(X_test) ndarray
+        +predict_proba(X_test) ndarray
+        +feature_importances_ : ndarray
+        +n_estimators : int
+    }
+
+    class RandomForest_Regressor {
+        +fit(X_train, y_ttf) void
+        +predict(X_test) ndarray
+    }
+
+    class LSTM_Model {
+        +fit(X_seq, y_seq) History
+        +predict(X_seq) ndarray
+        +seq_len : int
+        +n_features : int
+    }
+
+    class Ensemble {
+        +predict(rf_proba, lstm_proba) ndarray
+    }
+
+    sensors --> signal_utils : uses
+    dataset --> sensors : calls
+    dataset --> visualizer : paired with
+    features ..> dataset : consumes CSV output
+    IsolationForest_Model ..> features : trained on healthy features
+    RandomForest_Classifier ..> features : trained on all features
+    RandomForest_Regressor ..> features : trained on failing features
+    LSTM_Model ..> features : trained on sequence features
+    Ensemble --> RandomForest_Classifier : averages proba
+    Ensemble --> LSTM_Model : averages proba
