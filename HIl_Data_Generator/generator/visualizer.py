@@ -28,6 +28,7 @@ def visualize_sensor_data(df, scenario_id=0, save_path=None):
     Returns:
         matplotlib Figure object
     """
+
     # Filter to the requested scenario only
     scenario_data = df[df['scenario_id'] == scenario_id].copy()
 
@@ -35,35 +36,52 @@ def visualize_sensor_data(df, scenario_id=0, save_path=None):
     scenario_data['time_hours'] = (scenario_data.index - scenario_data.index[0]) / 3600
 
     scenario_type = scenario_data['scenario_type'].iloc[0]
+
     fig, axes = plt.subplots(4, 2, figsize=(15, 12))
     fig.suptitle(
         f'HIL Sensor Data  —  Scenario {scenario_id}  ({scenario_type})',
         fontsize=16, fontweight='bold'
     )
 
-    # Each tuple: (DataFrame column, y-axis label, subplot axes object)
+    # Sensor panels configuration
     sensor_panels = [
         ('temperature_C',  'Temperature (°C)',  axes[0, 0]),
         ('voltage_V',      'Voltage (V)',        axes[0, 1]),
         ('current_A',      'Current (A)',        axes[1, 0]),
         ('vibration_mm_s', 'Vibration (mm/s)',   axes[1, 1]),
-        ('humidity_pct',   'Humidity (%)',        axes[2, 0]),
+        ('humidity_pct',   'Humidity (%)',       axes[2, 0]),
         ('pressure_kPa',   'Pressure (kPa)',     axes[2, 1]),
         ('noise_dB',       'Noise (dB)',         axes[3, 0]),
         ('torque_Nm',      'Torque (Nm)',        axes[3, 1]),
     ]
 
     for column, ylabel, ax in sensor_panels:
-        # Plot each health status in its own colour
+
+        # Scatter each health status in its own colour
         for status, color in [('healthy', 'green'), ('degrading', 'orange'), ('failed', 'red')]:
+
             mask = scenario_data['health_status'] == status
+
             if mask.any():
-                ax.plot(
+                ax.scatter(
                     scenario_data.loc[mask, 'time_hours'],
                     scenario_data.loc[mask, column],
-                    '.', markersize=1, color=color, alpha=0.6, label=status
+                    s=3,
+                    color=color,
+                    alpha=0.7,
+                    label=status,
+                    linewidths=1,
                 )
 
+        # ── Dynamic Y-axis zoom ──────────────────────────────────────────────
+        y_min = scenario_data[column].min()
+        y_max = scenario_data[column].max()
+
+        margin = (y_max - y_min) * 0.10  # 10% padding
+
+        ax.set_ylim(y_min - margin, y_max + margin)
+
+        # Axis labels and formatting
         ax.set_xlabel('Time (hours)')
         ax.set_ylabel(ylabel)
         ax.legend(loc='upper left', fontsize=8)

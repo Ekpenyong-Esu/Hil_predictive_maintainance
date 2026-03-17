@@ -24,13 +24,19 @@ def add_noise(signal_data, noise_level=0.01):
 
     Args:
         signal_data: numpy array of values
-        noise_level: noise strength relative to signal's standard deviation
-                     (0.01 = 1% noise, 0.1 = 10% noise)
+        noise_level: noise strength relative to the signal's mean absolute value
+                     (0.01 = 1% noise, 0.1 = 10% noise).
+                     Using the mean (not std) ensures that nearly-flat signals
+                     (e.g. a stable voltage rail or pressure line) still receive
+                     realistic measurement noise proportional to their magnitude.
 
     Returns:
         numpy array with noise added
     """
-    noise = np.random.normal(0, noise_level * np.std(signal_data), len(signal_data))
+    reference = np.mean(np.abs(signal_data))
+    if reference == 0:
+        reference = 1.0   # safety guard for zero-mean signals
+    noise = np.random.normal(0, noise_level * reference, len(signal_data))
     return signal_data + noise
 
 
