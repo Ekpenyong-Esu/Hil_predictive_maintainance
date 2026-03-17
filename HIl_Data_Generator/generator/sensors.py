@@ -25,7 +25,34 @@ These physical couplings create realistic sensor correlations:
 import numpy as np
 from scipy import signal as scipy_signal
 from . import signal_utils
-from .signal_utils import add_noise, add_drift, add_cyclic_pattern, add_degradation
+
+
+# ---- Coupling constants (tune these to adjust how strongly sensors influence each other) ----
+# Higher absolute coefficient => stronger correlation between the two sensors.
+TEMP_VOLT_COEFF     = -0.005  # temperature → voltage (negative correlation)
+CURR_TORQUE_COEFF   = 1.00    # current → torque (positive correlation)
+VIB_NOISE_COEFF     = 5.0     # vibration → acoustic noise (positive correlation)
+
+# Independent noise levels (higher values reduce correlations)
+TEMP_NOISE          = 0.02
+VOLT_NOISE          = 1.5
+CURR_NOISE          = 1.5
+TORQUE_NOISE        = 1.5
+VIB_NOISE           = 0.5
+ACOUSTIC_NOISE      = 2.0
+HUMIDITY_NOISE      = 0.5
+PRESSURE_NOISE      = 0.2
+
+# Absolute noise standard deviations (easy to tune for beginners)
+VOLT_NOISE_STD      = 0.5
+CURR_NOISE_STD      = 0.5
+TORQUE_NOISE_STD    = 0.3
+ACOUSTIC_NOISE_STD  = 0.5
+
+
+# Note: each sensor adds a small independent noise term, but the core
+# coupling between sensors is controlled by the constants above. This keeps
+# the behavior easy to understand and tune for beginners.
 
 
 # =============================================================================
@@ -71,7 +98,7 @@ def generate_temperature(num_samples, sampling_rate=1.0,
         temp = signal_utils.add_degradation(temp, failure_point,
                                             degradation_rate=degradation_factor)
 
-    temp = signal_utils.add_noise(temp, noise_level=0.02)
+    temp = signal_utils.add_noise(temp, noise_level=TEMP_NOISE)
 
     return temp
 
@@ -109,16 +136,21 @@ def generate_voltage(num_samples, sampling_rate=1.0,
         numpy array of voltage values in V
     """
     # Smoothed random load sag — higher load pulls the rail down
+    # window=21: PSU capacitors filter very fast transients but voltage can dip
+    # faster than thermal processes, so a smaller window than temperature is used.
     load_pattern = np.random.uniform(0.5, 1.0, num_samples)
-    load_pattern = scipy_signal.savgol_filter(load_pattern, 51, 3)
+    load_pattern = scipy_signal.savgol_filter(load_pattern, 21, 3)
 
     base = np.full(num_samples, base_voltage) - voltage_variation * load_pattern
 
-    # Physical coupling: voltage dips −0.08 V for every °C above 35 °C
-    if temperature is not None:
-        base = base - 0.08 * (temperature - 35.0)
+    # Physical coupling: voltage dips when temperature rises
+    # (controlled by TEMP_VOLT_COEFF)
+    temp_effect = (temperature - 35.0) if temperature is not None else 0
+    sig = base + TEMP_VOLT_COEFF * temp_effect
 
-    sig = signal_utils.add_noise(base, noise_level=0.01)
+    # Independent sensor noise keeps correlation realistic
+    # (use absolute std so noise stays meaningful even for low-variance signals)
+    sig += np.random.normal(0, VOLT_NOISE_STD, size=num_samples)
 
     # During degradation, voltage drops more aggressively (~−1 V at peak)
     if degradation_factor != 0.0 and failure_point is not None:
@@ -160,20 +192,21 @@ def generate_current(num_samples, sampling_rate=1.0,
         numpy array of current values in A
     """
     # Smoothed random load pattern — current rises with system workload
+    # window=11: electrical loads can switch with faster transients than thermal
+    # or mechanical processes, so only light smoothing is applied.
     load_pattern = np.random.uniform(0.5, 1.0, num_samples)
-    load_pattern = scipy_signal.savgol_filter(load_pattern, 51, 3)
+    load_pattern = scipy_signal.savgol_filter(load_pattern, 11, 3)
 
     base = np.full(num_samples, base_current) + load_variation * load_pattern
 
-    # More heat → higher resistance → slightly more current
-    if temperature is not None:
-        base = base + 0.04 * (temperature - 37.0)
+    # Shared effects: temperature and voltage both influence current.
+    temp_effect = (temperature - 37.0) if temperature is not None else 0
+    volt_effect = (24.0 - voltage) if voltage is not None else 0
 
-    # Lower voltage → more current (to maintain constant power: P = V × I)
-    if voltage is not None:
-        base = base + 0.05 * (24.0 - voltage)
+    sig = base + 0.04 * temp_effect + 0.05 * volt_effect
 
-    sig = signal_utils.add_noise(base, noise_level=0.05)
+    # Add independent noise to keep correlation with voltage/temperature from being perfect
+    sig += np.random.normal(0, CURR_NOISE_STD, size=num_samples)
 
     if degradation_factor != 0.0 and failure_point is not None:
         sig = signal_utils.add_degradation(sig, failure_point,
@@ -211,9 +244,12 @@ def generate_vibration(num_samples, sampling_rate=1.0,
     Returns:
         numpy array of vibration values in mm/s
     """
-    # Smoothed random mechanical load pattern
+    # Raw random mechanical load pattern — no savgol smoothing applied.
+    # Vibration is inherently dynamic and jittery; smoothing the base with a
+    # 51-sample window produces an unrealistically uniform signal. The
+    # subsequent add_noise call (noise_level=0.10) supplies the realistic
+    # sample-to-sample variation on top of this raw base.
     load_pattern = np.random.uniform(0.5, 1.0, num_samples)
-    load_pattern = scipy_signal.savgol_filter(load_pattern, 51, 3)
 
     base = np.full(num_samples, base_vibration) + load_variation * load_pattern
 
@@ -221,7 +257,7 @@ def generate_vibration(num_samples, sampling_rate=1.0,
     if temperature is not None:
         base = base + 0.005 * (temperature - 37.0)
 
-    sig = signal_utils.add_noise(base, noise_level=0.10)
+    sig = signal_utils.add_noise(base, noise_level=VIB_NOISE)
 
     # Vibration increases significantly when bearings or drives degrade (~+10 mm/s at peak)
     if degradation_factor != 0.0 and failure_point is not None:
@@ -268,11 +304,11 @@ def generate_humidity(num_samples, sampling_rate=1.0,
 
     # Slightly drier when hotter
     if temperature is not None:
-        base = base - 0.1 * (temperature - 35.0)
+        base = base - 0.02 * (temperature - 35.0)
 
     # 12-hour enclosure humidity cycle (heating/cooling throughout the day)
     sig = signal_utils.add_cyclic_pattern(base, period=12 * 3600 * sampling_rate, amplitude=1.0)
-    sig = signal_utils.add_noise(sig, noise_level=0.03)
+    sig = signal_utils.add_noise(sig, noise_level=HUMIDITY_NOISE)
 
     # Humidity rises as cooling systems fail (~+14 % RH at peak, reaching ~55 % RH)
     if degradation_factor != 0.0 and failure_point is not None:
@@ -311,16 +347,18 @@ def generate_pressure(num_samples, sampling_rate=1.0,
         numpy array of pressure values in kPa
     """
     # Smoothed random airflow fluctuations
+    # window=21: duct pressure follows fan speed (moderate dynamics) but
+    # turbulence allows faster variation than purely thermal processes.
     flow_variation = np.random.uniform(-0.5, 0.5, num_samples)
-    flow_variation = scipy_signal.savgol_filter(flow_variation, 51, 3)
+    flow_variation = scipy_signal.savgol_filter(flow_variation, 21, 3)
 
     base = np.full(num_samples, base_pressure) + flow_variation
 
     # Temperature affects air density → changes static duct pressure
     if temperature is not None:
-        base = base - 0.05 * (temperature - 35.0)
+        base = base - 0.02 * (temperature - 35.0)
 
-    sig = signal_utils.add_noise(base, noise_level=0.01)
+    sig = signal_utils.add_noise(base, noise_level=PRESSURE_NOISE)
 
     # Pressure drops as fans degrade; complete failure ≈ −3 to −4 kPa drop
     if degradation_factor != 0.0 and failure_point is not None:
@@ -361,21 +399,23 @@ def generate_noise_level(num_samples, sampling_rate=1.0,
     Returns:
         numpy array of noise values in dB
     """
-    # Small smoothed random variation in the acoustic floor
+    # Raw random variation in the acoustic floor — no savgol smoothing applied.
+    # Acoustic noise is inherently rapid; the vibration coupling already
+    # dominates this signal, so the small floor term does not need smoothing.
     floor_variation = np.random.uniform(-1.0, 1.0, num_samples)
-    floor_variation = scipy_signal.savgol_filter(floor_variation, 51, 3)
 
     base = np.full(num_samples, base_noise_db) + floor_variation
 
-    # Primary coupling: SPL ∝ vibration velocity (~5 dB per mm/s above 1 mm/s baseline)
-    if vibration is not None:
-        base = base + 5.0 * (vibration - 1.0)
+    # Primary coupling: SPL ∝ vibration velocity.
+    vib_effect = (vibration - 1.0) if vibration is not None else 0
+    sig = base + VIB_NOISE_COEFF * vib_effect
 
     # Weak coupling: hotter enclosure → slightly more fan noise
     if temperature is not None:
-        base = base + 0.1 * (temperature - 37.0)
+        sig = sig + 0.1 * (temperature - 37.0)
 
-    sig = signal_utils.add_noise(base, noise_level=0.02)
+    # Independent noise keeps the correlation strong but not perfect.
+    sig += np.random.normal(0, ACOUSTIC_NOISE_STD, size=num_samples)
 
     return sig
 
@@ -412,20 +452,24 @@ def generate_torque(num_samples, sampling_rate=1.0,
         numpy array of torque values in Nm
     """
     # Smoothed random mechanical load — torque rises when work demand increases
+    # window=11: torque closely tracks current (electrical transients) and
+    # can step-change with mechanical load, so only light smoothing is applied.
     load_pattern = np.random.uniform(0.5, 1.0, num_samples)
-    load_pattern = scipy_signal.savgol_filter(load_pattern, 51, 3)
+    load_pattern = scipy_signal.savgol_filter(load_pattern, 11, 3)
 
     base = np.full(num_samples, base_torque) + load_variation * load_pattern
 
     # Strong coupling with current: T = k × I
-    if current is not None:
-        base = base + 1.5 * (current - 3.5)
+    # Reduce this coefficient to avoid almost-perfect correlation (real systems have some additional variance).
+    # Strong coupling with current (but not perfect correlation).
+    current_effect = (current - 3.5) if current is not None else 0
+    sig = base + CURR_TORQUE_COEFF * current_effect
 
     # Small temperature correction: hotter windings → lower torque per amp
     if temperature is not None:
-        base = base - 0.01 * (temperature - 37.0)
+        sig = sig - 0.01 * (temperature - 37.0)
 
-    sig = signal_utils.add_noise(base, noise_level=0.03)
+    sig += np.random.normal(0, TORQUE_NOISE_STD, size=num_samples)
 
     if degradation_factor != 0.0 and failure_point is not None:
         sig = signal_utils.add_degradation(sig, failure_point,

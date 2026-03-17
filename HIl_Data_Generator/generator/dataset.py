@@ -88,50 +88,58 @@ def generate_complete_dataset(num_samples=5000, sampling_rate=1.0,
     # ── Step 3: Generate sensors in dependency order ───────────────────────────
     _is_deg = scenario_type in ('degrading', 'failing')
 
+    # Helper: return a failure_point staggered by offset_ratio.
+    # Positive offset → sensor degrades/fails later than temperature.
+    # Negative offset → sensor degrades/fails earlier (e.g. bearing wear).
+    def _fp(offset_ratio):
+        if failure_point is None:
+            return None
+        return max(1, min(num_samples - 1, int(failure_point * (1.0 + offset_ratio))))
+
     temperature = generate_temperature(
         num_samples, sampling_rate,
         degradation_factor=0.42 if _is_deg else 0.0,
-        failure_point=failure_point)
+        failure_point=failure_point)         # baseline — all other staggers relative to this
 
     voltage = generate_voltage(
         num_samples, sampling_rate,
         temperature=temperature,
-        degradation_factor=-0.41 if _is_deg else 0.0,
-        failure_point=failure_point)
+        degradation_factor=-0.17 if _is_deg else 0.0,
+        failure_point=_fp(+0.05))            # PSU compensates a little longer (+5 %)
 
     current = generate_current(
         num_samples, sampling_rate,
         temperature=temperature, voltage=voltage,
-        degradation_factor=0.20 if _is_deg else 0.0,
-        failure_point=failure_point)
+        degradation_factor=0.05 if _is_deg else 0.0,
+        failure_point=_fp(+0.05))            # current draw follows thermal, slightly delayed
 
     vibration = generate_vibration(
         num_samples, sampling_rate,
         temperature=temperature,
         degradation_factor=5.0 if _is_deg else 0.0,
-        failure_point=failure_point)
+        failure_point=_fp(-0.20))            # bearing wear is the earliest symptom (−20 %)
 
     humidity = generate_humidity(
         num_samples, sampling_rate,
         temperature=temperature,
-        degradation_factor=0.5 if _is_deg else 0.0,
-        failure_point=failure_point)
+        degradation_factor=0.04 if _is_deg else 0.0,
+        failure_point=_fp(+0.15))            # moisture builds up after thermal peak (+15 %)
 
     pressure = generate_pressure(
         num_samples, sampling_rate,
         temperature=temperature,
-        degradation_factor=-0.18 if _is_deg else 0.0,
-        failure_point=failure_point)
+        degradation_factor=-0.02 if _is_deg else 0.0,
+        failure_point=_fp(-0.05))            # fan slows slightly before full thermal failure (−5 %)
 
     noise = generate_noise_level(
         num_samples, sampling_rate,
-        vibration=vibration, temperature=temperature)
+        vibration=vibration, temperature=temperature)  # driven by vibration — no separate degradation
 
     torque = generate_torque(
         num_samples, sampling_rate,
         current=current, temperature=temperature,
-        degradation_factor=0.5 if _is_deg else 0.0,
-        failure_point=failure_point)
+        degradation_factor=0.0,              # torque tracks current via CURR_TORQUE_COEFF — no independent degradation
+        failure_point=None)
 
     # ── Step 4: Build the health labels ────────────────────────────────────────
     # Every row starts as 'healthy' with no failure coming (time_to_failure = -1)
