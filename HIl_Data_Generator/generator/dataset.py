@@ -22,7 +22,6 @@ Typical usage (from the notebook):
 
 import numpy as np
 import pandas as pd
-from datetime import datetime, timedelta
 
 from .sensors import (
     generate_temperature,
@@ -86,33 +85,53 @@ def generate_complete_dataset(num_samples=5000, sampling_rate=1.0,
             # Failure earlier — more aggressive, shorter degradation phase
             failure_point = int(num_samples * 0.80)
 
-    # ── Step 2: Build the time axis ────────────────────────────────────────────
-    time = np.arange(num_samples) / sampling_rate  # array of seconds: [0, 1, 2, ...]
-
     # ── Step 3: Generate sensors in dependency order ───────────────────────────
+    _is_deg = scenario_type in ('degrading', 'failing')
+
     temperature = generate_temperature(
-        num_samples, time, sampling_rate, failure_point, scenario_type)
+        num_samples, sampling_rate,
+        degradation_factor=0.42 if _is_deg else 0.0,
+        failure_point=failure_point)
 
     voltage = generate_voltage(
-        num_samples, time, sampling_rate, temperature, failure_point, scenario_type)
+        num_samples, sampling_rate,
+        temperature=temperature,
+        degradation_factor=-0.41 if _is_deg else 0.0,
+        failure_point=failure_point)
 
     current = generate_current(
-        num_samples, time, sampling_rate, temperature, voltage, failure_point, scenario_type)
+        num_samples, sampling_rate,
+        temperature=temperature, voltage=voltage,
+        degradation_factor=0.20 if _is_deg else 0.0,
+        failure_point=failure_point)
 
     vibration = generate_vibration(
-        num_samples, time, sampling_rate, temperature, failure_point, scenario_type)
+        num_samples, sampling_rate,
+        temperature=temperature,
+        degradation_factor=5.0 if _is_deg else 0.0,
+        failure_point=failure_point)
 
     humidity = generate_humidity(
-        num_samples, time, sampling_rate, temperature, failure_point, scenario_type)
+        num_samples, sampling_rate,
+        temperature=temperature,
+        degradation_factor=0.5 if _is_deg else 0.0,
+        failure_point=failure_point)
 
     pressure = generate_pressure(
-        num_samples, time, sampling_rate, temperature, failure_point, scenario_type)
+        num_samples, sampling_rate,
+        temperature=temperature,
+        degradation_factor=-0.18 if _is_deg else 0.0,
+        failure_point=failure_point)
 
     noise = generate_noise_level(
-        num_samples, time, sampling_rate, vibration, temperature, failure_point, scenario_type)
+        num_samples, sampling_rate,
+        vibration=vibration, temperature=temperature)
 
     torque = generate_torque(
-        num_samples, time, sampling_rate, current, temperature, failure_point, scenario_type)
+        num_samples, sampling_rate,
+        current=current, temperature=temperature,
+        degradation_factor=0.5 if _is_deg else 0.0,
+        failure_point=failure_point)
 
     # ── Step 4: Build the health labels ────────────────────────────────────────
     # Every row starts as 'healthy' with no failure coming (time_to_failure = -1)
@@ -128,19 +147,19 @@ def generate_complete_dataset(num_samples=5000, sampling_rate=1.0,
         # Label the failed phase (everything after the failure point)
         health_status[failure_point:] = 'failed'
 
-        # Fill in the countdown to failure for degrading and failed rows
-        for i in range(degradation_start, num_samples):
-            if i < failure_point:
-                time_to_failure[i] = failure_point - i  # counting down
-            else:
-                time_to_failure[i] = 0  # already at or past failure
+        # Vectorised countdown: each row holds how many samples until failure
+        idxs = np.arange(num_samples)
+        time_to_failure[degradation_start:failure_point] = (
+            failure_point - idxs[degradation_start:failure_point]
+        )
+        time_to_failure[failure_point:] = 0
 
     # ── Step 5: Build timestamps starting from 2026-06-01 00:00:00 ────────────
-    start_time = datetime(2026, 6, 1)
-    timestamps = [
-        start_time + timedelta(seconds=int(i / sampling_rate))
-        for i in range(num_samples)
-    ]
+    timestamps = pd.date_range(
+        start='2026-06-01 00:00:00',
+        periods=num_samples,
+        freq=pd.tseries.frequencies.to_offset(pd.Timedelta(seconds=1 / sampling_rate)),
+    )
 
     # ── Step 6: Assemble the DataFrame ────────────────────────────────────────
     df = pd.DataFrame({
@@ -227,7 +246,7 @@ def generate_multiple_scenarios(num_healthy=5, num_degrading=5, num_failing=5,
     print(f"\n{'='*55}")
     print(f"Dataset generated: {len(combined):,} rows × {len(combined.columns)} columns")
     print(f"Scenarios: {num_healthy} healthy | {num_degrading} degrading | {num_failing} failing")
-    print(f"\nHealth status breakdown:")
+    print("\nHealth status breakdown:")
     print(combined['health_status'].value_counts().to_string())
     print(f"{'='*55}")
 

@@ -23,6 +23,8 @@ These physical couplings create realistic sensor correlations:
 """
 
 import numpy as np
+from scipy import signal as scipy_signal
+from . import signal_utils
 from .signal_utils import add_noise, add_drift, add_cyclic_pattern, add_degradation
 
 
@@ -30,117 +32,138 @@ from .signal_utils import add_noise, add_drift, add_cyclic_pattern, add_degradat
 #  Sensor 1 — Temperature
 # =============================================================================
 
-def generate_temperature(num_samples, time, sampling_rate=1.0,
-                         failure_point=None, scenario_type='healthy'):
+def generate_temperature(num_samples, sampling_rate=1.0,
+                         base_temp=25.0, operating_temp_rise=15.0,
+                         degradation_factor=0.0, failure_point=None):
     """
     Generate temperature readings in degrees Celsius (°C).
 
-    Healthy range: 33–37 °C with a slow daily warm/cool cycle.
-    During degradation: temperature rises progressively (electronics
-    overheat as cooling becomes less effective).
+    Physical effects included:
+      - Daily temperature cycle (sine wave over 24 hours)
+      - Randomised load variations, smoothed to look realistic
+      - Optional degradation (e.g. cooling system failure)
+      - Small sensor noise
 
     Args:
-        num_samples:   how many data points to create
-        time:          numpy array of time values (in seconds)
-        sampling_rate: samples per second (default: 1 Hz)
-        failure_point: sample index where failure occurs (None = healthy)
-        scenario_type: 'healthy', 'degrading', or 'failing'
+        num_samples:         how many data points to create
+        sampling_rate:       samples per second (default: 1 Hz)
+        base_temp:           ambient / idle temperature in °C (default: 25 °C)
+        operating_temp_rise: max additional heat from normal load in °C (default: 15 °C)
+        degradation_factor:  degradation_rate passed to add_degradation (0 = no degradation)
+        failure_point:       sample index where failure occurs (None = no failure)
 
     Returns:
         numpy array of temperature values in °C
     """
-    # Start with a flat base reading at 37 °C (warmer baseline)
-    base = np.full(num_samples, 37.0)
+    temp = np.ones(num_samples) * base_temp
 
-    # Add a realistic daily cycle: ±1.5 °C warmer/cooler over 24 hours
-    signal = add_cyclic_pattern(base, period=24 * 3600 * sampling_rate, amplitude=1.5)
+    # Daily temperature cycle (period = 86400 s at 1 Hz)
+    temp = signal_utils.add_cyclic_pattern(temp, period=86400 / sampling_rate, amplitude=3.0)
 
-    # Add small random sensor noise (real sensors are never perfectly smooth)
-    signal = add_noise(signal, noise_level=0.03)
+    # Smoothed random load pattern — changes gradually, not sample-by-sample
+    # savgol_filter applies a Savitzky–Golay smoothing window (51 samples, poly order 3)
+    load_pattern = np.random.uniform(0.5, 1.0, num_samples)
+    load_pattern = scipy_signal.savgol_filter(load_pattern, 51, 3)
+    temp += operating_temp_rise * load_pattern
 
-    # Add a slow upward drift — electronics warm up slightly over time
-    signal = add_drift(signal, drift_rate=0.00005)
+    # Optional accelerating degradation (cooling failure → heat build-up)
+    if degradation_factor > 0 and failure_point is not None:
+        temp = signal_utils.add_degradation(temp, failure_point,
+                                            degradation_rate=degradation_factor)
 
-    # If this scenario has a failure, add accelerating heat build-up (~+12 °C at peak)
-    if scenario_type in ('degrading', 'failing') and failure_point is not None:
-        signal = add_degradation(signal, failure_point=failure_point,
-                                 degradation_rate=0.42)
+    temp = signal_utils.add_noise(temp, noise_level=0.02)
 
-    return signal
+    return temp
+
+
+
 
 
 # =============================================================================
 #  Sensor 2 — Voltage
 # =============================================================================
 
-def generate_voltage(num_samples, time, sampling_rate=1.0,
-                     temperature=None, failure_point=None, scenario_type='healthy'):
+def generate_voltage(num_samples, sampling_rate=1.0,
+                     temperature=None,
+                     base_voltage=24.0, voltage_variation=0.5,
+                     degradation_factor=0.0, failure_point=None):
     """
     Generate supply voltage readings in Volts (V).
 
-    Healthy range: 23–25 V.
-    Physical coupling: when temperature rises, voltage dips slightly.
-    This is because electronic components become less efficient in the heat,
-    creating the expected negative correlation (~-0.65) with temperature.
+    Physical effects included:
+      - Smoothed random supply-load sag (voltage dips when load is high)
+      - Physical coupling: higher temperature → lower voltage
+      - Optional degradation (e.g. PSU failure → voltage collapse)
+      - Small sensor noise
 
     Args:
-        num_samples:   how many data points to create
-        time:          numpy array of time values
-        sampling_rate: samples per second
-        temperature:   temperature array (used for physical coupling)
-        failure_point: sample index where failure occurs
-        scenario_type: 'healthy', 'degrading', or 'failing'
+        num_samples:       how many data points to create
+        sampling_rate:     samples per second (default: 1 Hz)
+        temperature:       temperature array for physical coupling
+        base_voltage:      nominal supply voltage in V (default: 24.0 V)
+        voltage_variation: peak sag from load variation in V (default: 0.5 V)
+        degradation_factor: degradation_rate passed to add_degradation (0 = none)
+        failure_point:     sample index where failure occurs (None = no failure)
 
     Returns:
         numpy array of voltage values in V
     """
-    # Start at 24 V nominal supply
-    base = np.full(num_samples, 24.0)
+    # Smoothed random load sag — higher load pulls the rail down
+    load_pattern = np.random.uniform(0.5, 1.0, num_samples)
+    load_pattern = scipy_signal.savgol_filter(load_pattern, 51, 3)
+
+    base = np.full(num_samples, base_voltage) - voltage_variation * load_pattern
 
     # Physical coupling: voltage dips −0.08 V for every °C above 35 °C
     if temperature is not None:
-        base = base + (-0.08 * (temperature - 35.0))
+        base = base - 0.08 * (temperature - 35.0)
 
-    signal = add_noise(base, noise_level=0.01)
-    signal = add_drift(signal, drift_rate=0.000005)
+    sig = signal_utils.add_noise(base, noise_level=0.01)
 
     # During degradation, voltage drops more aggressively (~−1 V at peak)
-    if scenario_type in ('degrading', 'failing') and failure_point is not None:
-        signal = add_degradation(signal, failure_point=failure_point,
-                                 degradation_rate=-0.41)
+    if degradation_factor != 0.0 and failure_point is not None:
+        sig = signal_utils.add_degradation(sig, failure_point,
+                                           degradation_rate=degradation_factor)
 
-    return signal
+    return sig
 
 
 # =============================================================================
 #  Sensor 3 — Current
 # =============================================================================
 
-def generate_current(num_samples, time, sampling_rate=1.0,
+def generate_current(num_samples, sampling_rate=1.0,
                      temperature=None, voltage=None,
-                     failure_point=None, scenario_type='healthy'):
+                     base_current=3.5, load_variation=1.0,
+                     degradation_factor=0.0, failure_point=None):
     """
     Generate current draw readings in Amperes (A).
 
-    Healthy range: 2.5–3.5 A.
-    Physical couplings:
-      - Higher temperatures increase resistance → slightly more current.
-      - Lower voltage causes the system to draw more current to maintain power.
+    Physical effects included:
+      - Smoothed random load pattern (current tracks system workload)
+      - Physical coupling: higher temperature → slightly more current
+      - Physical coupling: lower voltage → more current (constant power)
+      - Optional degradation (e.g. short circuit → current spike)
+      - Sensor noise
 
     Args:
-        num_samples:   how many data points to create
-        time:          numpy array of time values
-        sampling_rate: samples per second
-        temperature:   temperature array
-        voltage:       voltage array
-        failure_point: sample index where failure occurs
-        scenario_type: 'healthy', 'degrading', or 'failing'
+        num_samples:    how many data points to create
+        sampling_rate:  samples per second (default: 1 Hz)
+        temperature:    temperature array for physical coupling
+        voltage:        voltage array for physical coupling
+        base_current:   idle current draw in A (default: 3.5 A)
+        load_variation: peak extra current from load variation in A (default: 1.0 A)
+        degradation_factor: degradation_rate passed to add_degradation (0 = none)
+        failure_point:  sample index where failure occurs (None = no failure)
 
     Returns:
         numpy array of current values in A
     """
-    # Start at 3.5 A nominal draw
-    base = np.full(num_samples, 3.5)
+    # Smoothed random load pattern — current rises with system workload
+    load_pattern = np.random.uniform(0.5, 1.0, num_samples)
+    load_pattern = scipy_signal.savgol_filter(load_pattern, 51, 3)
+
+    base = np.full(num_samples, base_current) + load_variation * load_pattern
 
     # More heat → higher resistance → slightly more current
     if temperature is not None:
@@ -150,246 +173,262 @@ def generate_current(num_samples, time, sampling_rate=1.0,
     if voltage is not None:
         base = base + 0.05 * (24.0 - voltage)
 
-    signal = add_noise(base, noise_level=0.05)
+    sig = signal_utils.add_noise(base, noise_level=0.05)
 
-    if scenario_type in ('degrading', 'failing') and failure_point is not None:
-        signal = add_degradation(signal, failure_point=failure_point,
-                                 degradation_rate=0.20)
+    if degradation_factor != 0.0 and failure_point is not None:
+        sig = signal_utils.add_degradation(sig, failure_point,
+                                           degradation_rate=degradation_factor)
 
-    return signal
+    return sig
 
 
 # =============================================================================
 #  Sensor 4 — Vibration
 # =============================================================================
 
-def generate_vibration(num_samples, time, sampling_rate=1.0,
-                       temperature=None, failure_point=None, scenario_type='healthy'):
+def generate_vibration(num_samples, sampling_rate=1.0,
+                       temperature=None,
+                       base_vibration=1.0, load_variation=0.3,
+                       degradation_factor=0.0, failure_point=None):
     """
     Generate vibration readings in mm/s (millimetres per second).
 
-    Healthy range: 0.7–1.3 mm/s (fans and drives running normally,
-    ISO 10816 Class I 'satisfactory' band).
-    Physical coupling: heat causes materials to expand, increasing
-    mechanical tension and slightly raising vibration.
+    Physical effects included:
+      - Smoothed random mechanical load variations
+      - Physical coupling: higher temperature → slightly more vibration
+      - Optional degradation (bearing/drive failure → vibration spike)
+      - Sensor noise
 
     Args:
-        num_samples:   how many data points to create
-        time:          numpy array of time values
-        sampling_rate: samples per second
-        temperature:   temperature array
-        failure_point: sample index where failure occurs
-        scenario_type: 'healthy', 'degrading', or 'failing'
+        num_samples:    how many data points to create
+        sampling_rate:  samples per second (default: 1 Hz)
+        temperature:    temperature array for physical coupling
+        base_vibration: idle vibration in mm/s (default: 1.0 mm/s)
+        load_variation: peak extra vibration from load changes in mm/s (default: 0.3)
+        degradation_factor: degradation_rate passed to add_degradation (0 = none)
+        failure_point:  sample index where failure occurs (None = no failure)
 
     Returns:
         numpy array of vibration values in mm/s
     """
-    # Start at 1.0 mm/s nominal
-    base = np.full(num_samples, 1.0)
+    # Smoothed random mechanical load pattern
+    load_pattern = np.random.uniform(0.5, 1.0, num_samples)
+    load_pattern = scipy_signal.savgol_filter(load_pattern, 51, 3)
+
+    base = np.full(num_samples, base_vibration) + load_variation * load_pattern
 
     # Small temperature coupling — hotter systems vibrate slightly more
     if temperature is not None:
         base = base + 0.005 * (temperature - 37.0)
 
-    signal = add_noise(base, noise_level=0.10)
+    sig = signal_utils.add_noise(base, noise_level=0.10)
 
     # Vibration increases significantly when bearings or drives degrade (~+10 mm/s at peak)
-    if scenario_type in ('degrading', 'failing') and failure_point is not None:
-        signal = add_degradation(signal, failure_point=failure_point,
-                                 degradation_rate=5.0)
+    if degradation_factor != 0.0 and failure_point is not None:
+        sig = signal_utils.add_degradation(sig, failure_point,
+                                           degradation_rate=degradation_factor)
 
-    return signal
+    return sig
 
 
 # =============================================================================
 #  Sensor 5 — Humidity
 # =============================================================================
 
-def generate_humidity(num_samples, time, sampling_rate=1.0,
-                      temperature=None, failure_point=None, scenario_type='healthy'):
+def generate_humidity(num_samples, sampling_rate=1.0,
+                      temperature=None,
+                      base_humidity=41.0,
+                      degradation_factor=0.0, failure_point=None):
     """
     Generate relative humidity readings in percent (% RH).
 
-    Healthy range: 38–44 % RH.
-    Physical coupling: higher temperatures slightly dry the air inside
-    the enclosure.
+    Physical effects included:
+      - 12-hour enclosure heating/cooling cycle
+      - Smoothed random environmental variation
+      - Physical coupling: higher temperature → slightly drier air
+      - Optional degradation (cooling failure → moisture build-up)
+      - Sensor noise
 
     Args:
-        num_samples:   how many data points to create
-        time:          numpy array of time values
-        sampling_rate: samples per second
-        temperature:   temperature array
-        failure_point: sample index where failure occurs
-        scenario_type: 'healthy', 'degrading', or 'failing'
+        num_samples:    how many data points to create
+        sampling_rate:  samples per second (default: 1 Hz)
+        temperature:    temperature array for physical coupling
+        base_humidity:  nominal relative humidity in % RH (default: 41 %)
+        degradation_factor: degradation_rate passed to add_degradation (0 = none)
+        failure_point:  sample index where failure occurs (None = no failure)
 
     Returns:
-        numpy array of humidity values in %
+        numpy array of humidity values in % RH
     """
-    # Start at 41 % nominal
-    base = np.full(num_samples, 41.0)
+    # Smoothed random environmental variation around the base level
+    env_variation = np.random.uniform(-1.0, 1.0, num_samples)
+    env_variation = scipy_signal.savgol_filter(env_variation, 51, 3)
+
+    base = np.full(num_samples, base_humidity) + env_variation
 
     # Slightly drier when hotter
     if temperature is not None:
         base = base - 0.1 * (temperature - 35.0)
 
-    signal = add_noise(base, noise_level=0.03)
+    # 12-hour enclosure humidity cycle (heating/cooling throughout the day)
+    sig = signal_utils.add_cyclic_pattern(base, period=12 * 3600 * sampling_rate, amplitude=1.0)
+    sig = signal_utils.add_noise(sig, noise_level=0.03)
 
-    # Add a slow 12-hour humidity cycle (enclosure heating/cooling throughout the day)
-    signal = add_cyclic_pattern(signal, period=12 * 3600 * sampling_rate, amplitude=1.0)
+    # Humidity rises as cooling systems fail (~+14 % RH at peak, reaching ~55 % RH)
+    if degradation_factor != 0.0 and failure_point is not None:
+        sig = signal_utils.add_degradation(sig, failure_point,
+                                           degradation_rate=degradation_factor)
 
-    # Humidity rises as cooling systems fail (~+14 % RH at peak, reaching ~55 % RH).
-    # Rate 0.5 keeps the ceiling below the condensation risk zone (~60 % RH).
-    if scenario_type in ('degrading', 'failing') and failure_point is not None:
-        signal = add_degradation(signal, failure_point=failure_point,
-                                 degradation_rate=0.5)
-
-    return signal
+    return sig
 
 
 # =============================================================================
 #  Sensor 6 — Pressure
 # =============================================================================
 
-def generate_pressure(num_samples, time, sampling_rate=1.0,
-                      temperature=None, failure_point=None, scenario_type='healthy'):
+def generate_pressure(num_samples, sampling_rate=1.0,
+                      temperature=None,
+                      base_pressure=105.0,
+                      degradation_factor=0.0, failure_point=None):
     """
     Generate cooling airflow pressure readings in kilopascals (kPa).
 
-    Healthy range: 103–107 kPa.
-    Physical coupling: temperature affects air density, which changes
-    the static pressure measured in the enclosure.
+    Physical effects included:
+      - Smoothed random airflow fluctuations
+      - Physical coupling: temperature affects air density → static pressure
+      - Optional degradation (fan failure → pressure drops to ambient)
+      - Sensor noise
 
     Args:
-        num_samples:   how many data points to create
-        time:          numpy array of time values
-        sampling_rate: samples per second
-        temperature:   temperature array
-        failure_point: sample index where failure occurs
-        scenario_type: 'healthy', 'degrading', or 'failing'
+        num_samples:    how many data points to create
+        sampling_rate:  samples per second (default: 1 Hz)
+        temperature:    temperature array for physical coupling
+        base_pressure:  nominal duct pressure in kPa (default: 105.0 kPa)
+        degradation_factor: degradation_rate passed to add_degradation (0 = none)
+        failure_point:  sample index where failure occurs (None = no failure)
 
     Returns:
         numpy array of pressure values in kPa
     """
-    # Start at 105 kPa nominal
-    base = np.full(num_samples, 105.0)
+    # Smoothed random airflow fluctuations
+    flow_variation = np.random.uniform(-0.5, 0.5, num_samples)
+    flow_variation = scipy_signal.savgol_filter(flow_variation, 51, 3)
 
+    base = np.full(num_samples, base_pressure) + flow_variation
+
+    # Temperature affects air density → changes static duct pressure
     if temperature is not None:
         base = base - 0.05 * (temperature - 35.0)
 
-    signal = add_noise(base, noise_level=0.01)
+    sig = signal_utils.add_noise(base, noise_level=0.01)
 
-    # Pressure drops as cooling fans degrade and fail.
-    # A complete fan failure returns the duct to near-ambient pressure
-    # (~101.3 kPa), a realistic drop of ≈ 3–4 kPa from the healthy 105 kPa.
-    # Rate -0.18 achieves this with the corrected noise std of ~1.05 kPa.
-    if scenario_type in ('degrading', 'failing') and failure_point is not None:
-        signal = add_degradation(signal, failure_point=failure_point,
-                                 degradation_rate=-0.18)
+    # Pressure drops as fans degrade; complete failure ≈ −3 to −4 kPa drop
+    if degradation_factor != 0.0 and failure_point is not None:
+        sig = signal_utils.add_degradation(sig, failure_point,
+                                           degradation_rate=degradation_factor)
 
-    return signal
+    return sig
 
 
 # =============================================================================
 #  Sensor 7 — Acoustic Noise Level
 # =============================================================================
 
-def generate_noise_level(num_samples, time, sampling_rate=1.0,
+def generate_noise_level(num_samples, sampling_rate=1.0,
                          vibration=None, temperature=None,
-                         failure_point=None, scenario_type='healthy'):
+                         base_noise_db=62.0,
+                         degradation_factor=0.0, failure_point=None):
     """
     Generate acoustic noise readings in decibels (dB).
 
-    Healthy range: 60–65 dB.
-    Physical coupling: very strongly correlated with vibration (~+0.99).
-    Louder machines vibrate more — fans, drives, and relays all emit sound
-    proportional to their mechanical activity. This is why noise and
-    vibration track each other so closely.
+    Physical effects included:
+      - Physical coupling: very strongly correlated with vibration (~+0.99)
+      - Physical coupling: weak temperature effect
+      - Smoothed random independent acoustic floor variation
+      - Sensor noise
+      - No separate degradation term — vibration coupling already carries
+        all failure-time escalation; adding one would double-count it.
 
     Args:
-        num_samples:   how many data points to create
-        time:          numpy array of time values
-        sampling_rate: samples per second
-        vibration:     vibration array (the main driver of acoustic noise)
-        temperature:   temperature array (weak secondary effect)
-        failure_point: sample index where failure occurs
-        scenario_type: 'healthy', 'degrading', or 'failing'
+        num_samples:    how many data points to create
+        sampling_rate:  samples per second (default: 1 Hz)
+        vibration:      vibration array (main driver of acoustic noise)
+        temperature:    temperature array (weak secondary effect)
+        base_noise_db:  acoustic floor at idle in dB (default: 62 dB)
+        degradation_factor: reserved for API consistency; not used here
+        failure_point:  reserved for API consistency; not used here
 
     Returns:
         numpy array of noise values in dB
     """
-    # Start at 62 dB nominal — a quiet-to-moderate HIL test enclosure
-    # (ISO 11690 background level for light industrial: 60–65 dB).
-    base = np.full(num_samples, 62.0)
+    # Small smoothed random variation in the acoustic floor
+    floor_variation = np.random.uniform(-1.0, 1.0, num_samples)
+    floor_variation = scipy_signal.savgol_filter(floor_variation, 51, 3)
 
-    # Coupling with vibration: ~5 dB per mm/s increase above the 1 mm/s baseline.
-    # Physical basis: sound pressure level ∝ vibration velocity; empirically the
-    # linear approximation 5 dB/(mm/s) keeps healthy noise at 62 dB and
-    # catastrophically failed machinery (≈11 mm/s) at ~112 dB — consistent
-    # with heavy industrial grinding/impact noise near failure.
-    # This coupling is the primary driver of the ~0.99 correlation with vibration.
+    base = np.full(num_samples, base_noise_db) + floor_variation
+
+    # Primary coupling: SPL ∝ vibration velocity (~5 dB per mm/s above 1 mm/s baseline)
     if vibration is not None:
         base = base + 5.0 * (vibration - 1.0)
 
-    # Weak coupling with temperature
+    # Weak coupling: hotter enclosure → slightly more fan noise
     if temperature is not None:
         base = base + 0.1 * (temperature - 37.0)
 
-    signal = add_noise(base, noise_level=0.02)
+    sig = signal_utils.add_noise(base, noise_level=0.02)
 
-    # No separate degradation term — the vibration coupling already carries all
-    # the failure-time noise escalation.  Adding a degradation term here would
-    # double-count the effect and produce physically impossible dB values because
-    # add_degradation scales by std(signal), which is already large (~30 dB)
-    # due to the vibration coupling being embedded in the signal.
-
-    return signal
+    return sig
 
 
 # =============================================================================
 #  Sensor 8 — Torque
 # =============================================================================
 
-def generate_torque(num_samples, time, sampling_rate=1.0,
+def generate_torque(num_samples, sampling_rate=1.0,
                     current=None, temperature=None,
-                    failure_point=None, scenario_type='healthy'):
+                    base_torque=4.0, load_variation=0.5,
+                    degradation_factor=0.0, failure_point=None):
     """
     Generate rotational torque readings in Newton-metres (Nm).
 
-    Healthy range: 2.5–3.5 Nm.
-    Physical coupling: strongly correlated with current (~+0.87).
-    Motor torque is proportional to current (T = k × I), plus a small
-    temperature correction from the motor's thermal resistance.
+    Physical effects included:
+      - Smoothed random mechanical load pattern (torque tracks workload)
+      - Physical coupling: strongly correlated with current (~+0.87)
+      - Physical coupling: hotter windings → slightly less torque per amp
+      - Optional degradation (bearing seizure → torque spike)
+      - Sensor noise
 
     Args:
-        num_samples:   how many data points to create
-        time:          numpy array of time values
-        sampling_rate: samples per second
-        current:       current array (the main driver of torque)
-        temperature:   temperature array (small efficiency correction)
-        failure_point: sample index where failure occurs
-        scenario_type: 'healthy', 'degrading', or 'failing'
+        num_samples:    how many data points to create
+        sampling_rate:  samples per second (default: 1 Hz)
+        current:        current array (main driver of torque)
+        temperature:    temperature array (small efficiency correction)
+        base_torque:    idle torque in Nm (default: 4.0 Nm)
+        load_variation: peak extra torque from load changes in Nm (default: 0.5 Nm)
+        degradation_factor: degradation_rate passed to add_degradation (0 = none)
+        failure_point:  sample index where failure occurs (None = no failure)
 
     Returns:
         numpy array of torque values in Nm
     """
-    # Start at 4 Nm nominal (higher-load machine)
-    base = np.full(num_samples, 4.0)
+    # Smoothed random mechanical load — torque rises when work demand increases
+    load_pattern = np.random.uniform(0.5, 1.0, num_samples)
+    load_pattern = scipy_signal.savgol_filter(load_pattern, 51, 3)
 
-    # Strong coupling with current: T = k × I, so more current → more torque
+    base = np.full(num_samples, base_torque) + load_variation * load_pattern
+
+    # Strong coupling with current: T = k × I
     if current is not None:
         base = base + 1.5 * (current - 3.5)
 
-    # Small temperature correction on motor efficiency.
-    # Hotter windings have higher resistance (copper: +0.39%/°C) and permanent
-    # magnets lose field strength, both reducing torque output per amp.
-    # The coupling is therefore negative: less torque at higher temperature.
+    # Small temperature correction: hotter windings → lower torque per amp
     if temperature is not None:
         base = base - 0.01 * (temperature - 37.0)
 
-    signal = add_noise(base, noise_level=0.03)
+    sig = signal_utils.add_noise(base, noise_level=0.03)
 
-    if scenario_type in ('degrading', 'failing') and failure_point is not None:
-        signal = add_degradation(signal, failure_point=failure_point,
-                                 degradation_rate=0.5)
+    if degradation_factor != 0.0 and failure_point is not None:
+        sig = signal_utils.add_degradation(sig, failure_point,
+                                           degradation_rate=degradation_factor)
 
-    return signal
+    return sig

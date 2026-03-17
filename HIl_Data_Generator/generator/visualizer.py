@@ -66,11 +66,11 @@ def visualize_sensor_data(df, scenario_id=0, save_path=None):
                 ax.scatter(
                     scenario_data.loc[mask, 'time_hours'],
                     scenario_data.loc[mask, column],
-                    s=3,
+                    s=2,
                     color=color,
                     alpha=0.7,
                     label=status,
-                    linewidths=1,
+                    linewidths=0,
                 )
 
         # ── Dynamic Y-axis zoom ──────────────────────────────────────────────

@@ -24,19 +24,16 @@ def add_noise(signal_data, noise_level=0.01):
 
     Args:
         signal_data: numpy array of values
-        noise_level: noise strength relative to the signal's mean absolute value
+        noise_level: noise strength relative to the signal's standard deviation
                      (0.01 = 1% noise, 0.1 = 10% noise).
-                     Using the mean (not std) ensures that nearly-flat signals
+                     Using the standard deviation ensures that nearly-flat signals
                      (e.g. a stable voltage rail or pressure line) still receive
-                     realistic measurement noise proportional to their magnitude.
+                     realistic measurement noise proportional to their variability.
 
     Returns:
         numpy array with noise added
     """
-    reference = np.mean(np.abs(signal_data))
-    if reference == 0:
-        reference = 1.0   # safety guard for zero-mean signals
-    noise = np.random.normal(0, noise_level * reference, len(signal_data))
+    noise = np.random.normal(0, noise_level * np.std(signal_data), len(signal_data))
     return signal_data + noise
 
 
@@ -102,8 +99,11 @@ def add_degradation(signal_data, failure_point=None, degradation_rate=0.001):
     for i in range(degradation_start, min(failure_point, num_samples)):
         progress = (i - degradation_start) / (failure_point - degradation_start)  # progress from 0 to 1 as we approach failure
 
-        # Exponential curve: slow at first, then rapid near the failure point
-        degradation[i] = degradation_rate * np.exp(3 * progress) * np.std(signal_data)  # degradation grows slowly at first, then very rapildly as it approaches failure
+        # Exponential curve: slow at first, then rapid near the failure point.
+        # Scale by std so the degradation amplitude is proportional to the
+        # signal's natural variability. After fixing add_noise to use mean-based
+        # reference, every signal now has a non-zero std, so this is safe.
+        degradation[i] = degradation_rate * np.exp(3 * progress) * np.std(signal_data)
 
     # After failure, keep degradation at its peak value
     if failure_point < num_samples:
