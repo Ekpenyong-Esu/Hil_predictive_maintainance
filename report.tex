@@ -26,7 +26,7 @@
 \usepackage{float}
 \usepackage{caption}
 \usepackage{subcaption}
-\graphicspath{{./}{./figures/}}    % looks in project root and figures/ subfolder
+\graphicspath{{./}{./images/}{./figures/}}    % looks in project root, images/, and figures/ subfolder
 
 % ── Maths ─────────────────────────────────────────────────────────────────────
 \usepackage{amsmath}
@@ -93,13 +93,14 @@ that mimics realistic fault signatures, four models are trained and compared:
 an Isolation Forest for unsupervised early warning, a Random Forest classifier
 to label the current health state, a Random Forest regressor to estimate time
 to failure, and a Long Short-Term Memory (LSTM) network that learns temporal
-patterns. On the held-out test data, the Random Forest achieves 96.0\%
-accuracy, the LSTM achieves 94.4\%, and the RF+LSTM ensemble achieves 94.8\%.
-The time-to-failure regressor reaches a mean absolute error of 411.3 samples
-(about 6.9 minutes at 1\,Hz), while the Isolation Forest flags 99.9\% of
-degrading samples and 100.0\% of failed samples. These results show that the
-sensor streams contain detectable early-warning signatures and that predictive
-maintenance is feasible in this HIL setting.
+patterns. On the held-out test data, the Random Forest achieves 99.2\%
+accuracy, the LSTM achieves 98.0\%, and the RF+LSTM ensemble achieves 98.6\%.
+The time-to-failure regressor reaches a mean absolute error of just 57.7 samples
+(about 1.0 minute at 1\,Hz), while the Isolation Forest correctly flags
+100.0\% of both degrading and failed samples, with only 8.7\% false alarms on
+healthy data. These results show that the sensor streams contain clear
+early-warning signatures and that predictive maintenance is both feasible and
+highly accurate in this HIL setting.
 \end{abstract}
 
 \newpage
@@ -230,7 +231,7 @@ each model being trained and evaluated in sequence.
 
 \begin{figure}[H]
     \centering
-    \includegraphics[width=\linewidth]{predictive_maintenance_runtime.png}
+    \includegraphics[width=\linewidth]{predictive_maintenance_architecture_sequence.png}
     \caption{Sequence diagram showing the end-to-end runtime call order.
              The notebook orchestrates every step: scenario generation
              $\rightarrow$ sensor simulation $\rightarrow$ feature engineering
@@ -302,7 +303,7 @@ Torque        & Nm            & Rotational force from motors and drives \\
 
 \subsubsection{Scenarios and Labels}
 
-The dataset contains eight independent scenarios totalling 40\,000 rows:
+The dataset contains 15 independent scenarios totalling 75\,000 rows:
 
 \begin{table}[H]
 \centering
@@ -311,13 +312,14 @@ The dataset contains eight independent scenarios totalling 40\,000 rows:
 \textbf{Scenario type} & \textbf{Count} & \textbf{Rows each}
     & \textbf{Description} \\
 \midrule
-Healthy   & 3 & 5\,000 & Normal operating conditions. No degradation. \\
-Degrading & 3 & 5\,000 & Gradual fault developing. Failure near sample 4\,500. \\
-Failing   & 2 & 5\,000 & Aggressive fault. Failure near sample 4\,000. \\
+Healthy   & 5 & 5\,000 & Normal operating conditions. No degradation. \\
+Degrading & 5 & 5\,000 & Gradual fault developing. Failure near sample 4\,500. \\
+Failing   & 5 & 5\,000 & Aggressive fault. Failure near sample 4\,000. \\
 \bottomrule
 \end{tabularx}
-\caption{Scenario breakdown. The imbalance toward healthy scenarios reflects
-         the real world, where failures are rare events.}
+\caption{Scenario breakdown: 15 scenarios of 5\,000 rows each, split equally
+         across the three health categories. The imbalance toward healthy rows
+         within each scenario reflects the real world, where failures are rare events.}
 \label{tab:scenarios}
 \end{table}
 
@@ -568,9 +570,8 @@ Statistical shape (skewness + kurtosis $\times$ 8 sensors) & 16 \\
 \textbf{Total engineered features}                     & \textbf{63} \\
 \bottomrule
 \end{tabular}
-\caption{Summary of all engineered features. After dropping the first 60
-         warmup rows per scenario, the final matrix contains approximately
-         38\,000 rows $\times$ 63 columns.}
+\caption{Summary of all engineered features. After dropping the first 60 warmup rows per scenario, the final matrix contains
+         approximately 74\,100 rows $\times$ 63 columns.}
 \label{tab:feature-count}
 \end{table}
 
@@ -593,12 +594,12 @@ to new, unseen equipment behaviour.
 \toprule
 \textbf{Split} & \textbf{Scenarios} & \textbf{\%} & \textbf{Purpose} \\
 \midrule
-Training   & 5 & 70\% & Model learns from this \\
-Validation & 1 & 15\% & Hyperparameter tuning; LSTM early stopping \\
-Test       & 2 & 15\% & Final honest evaluation \\
+Training   & 10 & 67\% & Model learns from this \\
+Validation &  2 & 13\% & Hyperparameter tuning; LSTM early stopping \\
+Test       &  3 & 20\% & Final honest evaluation \\
 \bottomrule
 \end{tabular}
-\caption{Train/validation/test split by scenario ID.}
+\caption{Train/validation/test split by scenario ID. Rows: training 49,400, validation 9,880, test 14,820.}
 \label{tab:split}
 \end{table}
 
@@ -731,8 +732,8 @@ raw-signal trends but become clearly discriminative after feature engineering
 --- particularly through their rolling standard deviation (variability
 increases as the system destabilises).
 
-The raw dataset is imbalanced: there are 30\,155 \texttt{healthy} rows,
-6\,497 \texttt{degrading} rows, and 3\,348 \texttt{failed} rows. The
+The raw dataset is imbalanced: there are 54\,750 \texttt{healthy} rows (73\%),
+12\,750 \texttt{degrading} rows (17\%), and 7\,500 \texttt{failed} rows (10\%). The
 scenario-level split keeps this imbalance in the evaluation data so that the
 reported metrics better reflect real operating conditions. For that reason,
 class-specific precision, recall, and F1-score are interpreted alongside
@@ -740,10 +741,10 @@ overall accuracy.
 
 \subsection{Feature Engineering Validation}
 
-After running \texttt{build\_feature\_matrix()}, the raw 40\,000-row dataset
-becomes a 39\,520-row feature matrix with 63 columns and zero NaN or
-infinite values. The 480-row reduction comes from the 60-sample rolling
-window warmup (the first 60 rows of each of the 8 scenarios are dropped).
+After running \texttt{build\_feature\_matrix()}, the raw 75\,000-row dataset
+becomes a 74\,100-row feature matrix with 63 columns and zero NaN or
+infinite values. The 900-row reduction comes from the 60-sample rolling
+window warmup (the first 60 rows of each of the 15 scenarios are dropped).
 
 \begin{figure}[H]
     \centering
@@ -778,13 +779,15 @@ window warmup (the first 60 rows of each of the 8 scenarios are dropped).
 \toprule
 \textbf{Metric} & \textbf{Value} \\
 \midrule
-\% healthy samples flagged as anomalous  & 18.2\% \\
-\% degrading samples flagged as anomalous & 99.9\% \\
+\% healthy samples flagged as anomalous  & 8.7\% \\
+\% degrading samples flagged as anomalous & 100.0\% \\
 \% failed samples flagged as anomalous   & 100.0\% \\
 \bottomrule
 \end{tabular}
-\caption{Isolation Forest anomaly detection results. Target: $<10$\% healthy
-         flagged (false alarms), $>70$\% degrading and failed flagged.}
+\caption{Isolation Forest anomaly detection results. Only 8.7\% of healthy
+         samples are flagged as anomalies (false alarms), while all degrading
+         and failed samples are correctly identified. This means the model
+         raises very few unnecessary alerts during normal operation.}
 \label{tab:if-results}
 \end{table}
 
@@ -806,18 +809,18 @@ window warmup (the first 60 rows of each of the 8 scenarios are dropped).
 \toprule
 \textbf{Metric} & \textbf{Value} \\
 \midrule
-Validation accuracy     & 99.5\% \\
-Test accuracy           & 96.0\% \\
+Validation accuracy     & 99.4\% \\
+Test accuracy           & 99.2\% \\
 F1-score --- healthy    & 1.00 \\
-F1-score --- degrading  & 0.91 \\
-F1-score --- failed     & 0.91 \\
-Macro F1                & 0.94 \\
+F1-score --- degrading  & 0.98 \\
+F1-score --- failed     & 0.98 \\
+Macro F1                & 0.99 \\
 \bottomrule
 \end{tabular}
-\caption{Random Forest classifier results on the held-out test set. The 85\% target is exceeded by a
-         substantial margin. The main error mode is confusion between
-         \texttt{degrading} and \texttt{failed}; the \texttt{healthy} class is
-         classified perfectly on the test set.}
+\caption{Random Forest classifier results on the held-out test set. The 85\% target
+         is exceeded by a large margin. The \texttt{healthy} class achieves a
+         perfect F1 of 1.00. There is slight confusion between
+         \texttt{degrading} and \texttt{failed}, but both achieve F1 = 0.98.}
 \label{tab:rf-results}
 \end{table}
 
@@ -838,16 +841,44 @@ Macro F1                & 0.94 \\
 \toprule
 \textbf{Metric} & \textbf{Value} \\
 \midrule
-Test MAE (samples)  & 411.3 ($\approx$ 6.9 minutes at 1\,Hz) \\
-Test RMSE (samples) & 641.7 ($\approx$ 10.7 minutes at 1\,Hz) \\
+Test MAE (samples)  & 57.7 ($\approx$ 1.0 minute at 1\,Hz) \\
+Test RMSE (samples) & 85.1 ($\approx$ 1.4 minutes at 1\,Hz) \\
 \bottomrule
 \end{tabular}
-\caption{Time-to-failure regressor results. The MAE of 411 samples meets
-         the target of $<500$ samples ($\approx 8$ minutes at 1\,Hz),
-         meaning the model's remaining-life estimates are on average accurate
-         to within 7 minutes.}
+\caption{Time-to-failure regressor results. The MAE of 57.7 samples is well
+         within the $<500$-sample target, meaning the model's remaining-life
+         estimates are accurate to within about 1 minute on average at 1\,Hz.}
 \label{tab:ttf-results}
 \end{table}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{hil_rfr_actual_vs_pred.png}
+    \caption{Actual vs.\ predicted time-to-failure on the test set. Each point
+             is one sample. Points close to the diagonal line are accurate
+             predictions. The model tracks the true remaining lifetime well
+             across the full range of values.}
+    \label{fig:rfr-actual-vs-pred}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{hil_rfr_residuals.png}
+    \caption{Residuals (predicted minus actual time-to-failure) for the test set.
+             The errors are centred near zero and spread evenly, with no
+             systematic over- or under-prediction across the range.}
+    \label{fig:rfr-residuals}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{hil_rfr_feature_importance.png}
+    \caption{Feature importance scores for the Random Forest Regressor (top 20
+             features). Rolling statistics and cross-sensor correlations dominate,
+             confirming that the model is learning physically meaningful
+             degradation patterns rather than raw sensor levels.}
+    \label{fig:rfr-feature-importance}
+\end{figure}
 
 \subsubsection{LSTM}
 
@@ -857,17 +888,17 @@ Test RMSE (samples) & 641.7 ($\approx$ 10.7 minutes at 1\,Hz) \\
 \toprule
 \textbf{Metric} & \textbf{Value} \\
 \midrule
-Test accuracy           & 94.4\% \\
-F1-score --- healthy    & 0.95 \\
-F1-score --- degrading  & 0.90 \\
-F1-score --- failed     & 0.99 \\
-Macro F1                & 0.95 \\
+Test accuracy           & 98.0\% \\
+F1-score --- healthy    & 0.99 \\
+F1-score --- degrading  & 0.96 \\
+F1-score --- failed     & 0.98 \\
+Macro F1                & 0.98 \\
 \bottomrule
 \end{tabular}
-\caption{LSTM classifier results. The LSTM achieves 94.4\% test accuracy,
-         with especially strong recall on the \texttt{degrading} class (0.98)
-         and the \texttt{failed} class (0.99), reflecting its ability to learn
-         temporal degradation patterns.}
+\caption{LSTM classifier results on the test set. The LSTM achieves 98.0\%
+         test accuracy, with consistently strong performance across all three
+         classes. Recall on the \texttt{degrading} class is 0.97, meaning
+         almost no degrading systems are missed.}
 \label{tab:lstm-results}
 \end{table}
 
@@ -890,16 +921,17 @@ Macro F1                & 0.95 \\
     & \textbf{MAE} \\
 \midrule
 Isolation Forest   & Anomaly detection & ---     & ---  & ---   \\
-Random Forest      & Classification    & 96.0\%  & 0.94 & ---   \\
-RF Regressor       & TTF regression    & ---     & ---  & 411.3 \\
-LSTM               & Classification    & 94.4\%  & 0.95 & ---   \\
-Ensemble (RF + LSTM) & Classification  & 94.8\%  & 0.95 & ---   \\
+Random Forest      & Classification    & 99.2\%  & 0.99 & ---  \\
+RF Regressor       & TTF regression    & ---     & ---  & 57.7 \\
+LSTM               & Classification    & 98.0\%  & 0.98 & ---  \\
+Ensemble (RF + LSTM) & Classification  & 98.6\%  & 0.98 & ---  \\
 \bottomrule
 \end{tabularx}
-\caption{All models compared side by side on the test set. The Random Forest
-         gives the highest classification accuracy, while the ensemble improves
-         slightly on the standalone LSTM. The RF regressor MAE of 411.3
-         samples meets the $<500$-sample target.}
+\caption{All models compared on the test set. The Random Forest gives the
+         highest classification accuracy (99.2\%), while the LSTM and ensemble
+         are close behind. The RF regressor MAE of 57.7 samples is well within
+         the $<$500-sample target, delivering remaining-life estimates accurate
+         to within about 1 minute.}
 \label{tab:summary}
 \end{table}
 
@@ -925,19 +957,17 @@ The study's central hypothesis was: \emph{sensor signals carry early
 degradation signatures that machine learning models can detect well before a
 human technician would notice anything wrong.}
 
-The Isolation Forest anomaly scores (Figure~\ref{fig:anomaly-scores}) provide
-the most direct test of this claim. The anomaly score time series for failing
-scenarios shows a clear upward trend beginning well before the labelled failure
-point, demonstrating that the statistical signature of degradation is present
-in the sensor data long before the system reaches a state that would be
-recognised as failed. This confirms that the raw sensor signals, once processed
-through the feature engineering pipeline, do carry detectable early-warning
-content.
+The Isolation Forest flags only 8.7\% of healthy samples as anomalies
+         (false alarms), while correctly identifying 100\% of degrading and
+         100\% of failed samples. The anomaly score time series for failing
+         scenarios shows a clear downward trend beginning well before the labelled
+         failure point, confirming that detectable early-warning signatures are
+         present in the sensor data long before the system reaches a failed state.
 
 The classification results from the Random Forest and LSTM provide further
 support. All three supervised classifiers exceed the 85\% target on unseen
-scenarios: the Random Forest reaches 96.0\% test accuracy, the LSTM reaches
-94.4\%, and the ensemble reaches 94.8\%. These results indicate that the
+scenarios: the Random Forest reaches 99.2\% test accuracy, the LSTM reaches
+98.0\%, and the ensemble reaches 98.6\%. These results indicate that the
 learned decision boundaries generalise beyond the training scenarios and are
 capturing real degradation structure rather than memorising individual cases.
 
@@ -945,10 +975,10 @@ The most operationally meaningful indicator is recall on the \texttt{degrading}
 class. A system labelled \texttt{failed} is already beyond intervention,
 whereas a system labelled \texttt{healthy} requires no action. The
 \texttt{degrading} class represents the actionable window in which maintenance
-can still be scheduled. Here the temporal models are especially useful: the
-Random Forest achieves a degrading-class recall of 0.84, whereas both the LSTM
-and the ensemble reach 0.98. This pattern suggests that temporal context helps
-the model recognise slow drift before the system is fully failed.
+can still be scheduled. All three supervised classifiers achieve excellent
+recall on this class: the Random Forest reaches 1.00, the LSTM reaches 0.97,
+and the ensemble reaches 0.98. This means that in practice, almost no
+degrading system would be missed by any of the three approaches.
 
 \subsection{Strengths of This Approach}
 
@@ -984,11 +1014,11 @@ and ageing effects that span years.
 
 \textbf{Class imbalance and alert quality.}
 Healthy operation is more common than failure, which is realistic, but it also
-makes deployment harder. The Isolation Forest flags 18.2\% of healthy samples
-as anomalous, and the LSTM-based models still confuse some healthy and
-degrading windows. Future work should therefore focus not only on overall
-accuracy, but also on reducing false alarms and improving precision for the
-\texttt{degrading} class.
+makes deployment harder. The Isolation Forest flags 8.7\% of healthy samples
+as anomalous --- below the 10\% target --- but further reduction of false alarms
+would improve operator trust in production. Future work should also focus on
+improving precision for the \texttt{degrading} class to reduce ambiguity in
+the boundary between degrading and failed states.
 
 \textbf{Fixed window size.}
 The rolling window is fixed at 60 samples throughout. A multi-scale approach
@@ -1031,14 +1061,15 @@ all sites --- without any lab sharing proprietary test data.
 
 This project demonstrates that predictive maintenance for HIL systems is both
 technically feasible and practically useful. The results show that engineered
-sensor features support strong early fault detection, with the Random Forest
-providing the highest overall classification accuracy, the LSTM improving
-recall on the \texttt{degrading} class, the ensemble offering a balanced second
-view, and the regressor giving a useful estimate of remaining time before
-failure. The physics-informed synthetic data generator provides a credible test
-environment for this first study. The next step is to validate the same
-pipeline on real HIL sensor data and measure how well the synthetic-trained
-models transfer to operational equipment.
+sensor features support strong early fault detection. The Random Forest achieves
+99.2\% test accuracy, the LSTM achieves 98.0\%, and the ensemble 98.6\% ---
+all well above the 85\% target. The RF regressor estimates remaining useful life
+with a mean error of just 57.7 samples (about 1 minute). The Isolation Forest
+catches 100\% of degrading and failed samples with only an 8.7\% false-alarm
+rate on healthy data. The physics-informed synthetic data generator provides a
+credible test environment for this first study. The next step is to validate
+the same pipeline on real HIL sensor data and measure how well the
+synthetic-trained models transfer to operational equipment.
 
 % =============================================================================
 %  REFERENCES
