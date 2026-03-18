@@ -759,7 +759,7 @@ window warmup (the first 60 rows of each of the 15 scenarios are dropped).
 
 \begin{figure}[H]
     \centering
-    \includegraphics[width=\linewidth]{hil_feature_distributions.png}
+    \includegraphics[width=\linewidth]{hil_feature_distribution.png}
     \caption{Rolling standard deviation distributions by health status for all
              eight sensors. The class separation is substantially better than
              for the raw sensor values in Figure~\ref{fig:raw-histograms},
@@ -908,6 +908,18 @@ Macro F1                & 0.98 \\
     \caption{LSTM training and validation loss/accuracy curves across epochs.
              Early stopping (patience 5) halts training when validation
              accuracy stops improving, preventing overfitting.}
+    \label{fig:lstm-training}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.7\linewidth]{hil_lstm_confusion_matrix.png}
+    \caption{Confusion matrix for the LSTM classifier on the test set.
+             The model correctly classifies the vast majority of samples in
+             all three classes. The small off-diagonal counts appear mainly
+             at the \texttt{degrading}/\texttt{failed} boundary, which
+             is physically expected because the two states share the most
+             similar sensor signatures late in a degradation sequence.}
     \label{fig:lstm-cm}
 \end{figure}
 
@@ -945,6 +957,16 @@ Ensemble (RF + LSTM) & Classification  & 98.6\%  & 0.98 & ---  \\
     \label{fig:model-comparison}
 \end{figure}
 
+The ensemble result of 98.6\% sits between the Random Forest (99.2\%) and the
+LSTM (98.0\%), rather than above both. This is expected: majority voting only
+overrides the stronger model when both disagree, and on this dataset the Random
+Forest alone makes very few errors. When the two models reach different
+predictions, the three-way vote can produce a result that disagrees with the
+better individual model. The ensemble's main benefit here is therefore not
+higher raw accuracy but added robustness --- it provides a cross-check from a
+sequential model and reduces the risk of systematic errors that affect tabular
+models only.
+
 % =============================================================================
 %  SECTION 4 — DISCUSSION
 % =============================================================================
@@ -958,8 +980,9 @@ degradation signatures that machine learning models can detect well before a
 human technician would notice anything wrong.}
 
 The Isolation Forest flags only 8.7\% of healthy samples as anomalies
-         (false alarms), while correctly identifying 100\% of degrading and
-         100\% of failed samples. The anomaly score time series for failing
+         (false alarms --- alerts raised on equipment that is actually healthy
+         and requires no action), while correctly identifying 100\% of degrading
+         and 100\% of failed samples. The anomaly score time series for failing
          scenarios shows a clear downward trend beginning well before the labelled
          failure point, confirming that detectable early-warning signatures are
          present in the sensor data long before the system reaches a failed state.

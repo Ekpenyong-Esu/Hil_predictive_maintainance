@@ -31,11 +31,11 @@
 \contentsline {subsubsection}{\numberline {3.3.2}Random Forest Classifier}{23}{subsubsection.3.3.2}%
 \contentsline {subsubsection}{\numberline {3.3.3}Random Forest Regressor (Time-to-Failure)}{24}{subsubsection.3.3.3}%
 \contentsline {subsubsection}{\numberline {3.3.4}LSTM}{26}{subsubsection.3.3.4}%
-\contentsline {subsubsection}{\numberline {3.3.5}Ensemble and Summary}{27}{subsubsection.3.3.5}%
-\contentsline {section}{\numberline {4}Discussion}{28}{section.4}%
-\contentsline {subsection}{\numberline {4.1}Evaluation Against the Hypothesis}{28}{subsection.4.1}%
+\contentsline {subsubsection}{\numberline {3.3.5}Ensemble and Summary}{28}{subsubsection.3.3.5}%
+\contentsline {section}{\numberline {4}Discussion}{29}{section.4}%
+\contentsline {subsection}{\numberline {4.1}Evaluation Against the Hypothesis}{29}{subsection.4.1}%
 \contentsline {subsection}{\numberline {4.2}Strengths of This Approach}{29}{subsection.4.2}%
-\contentsline {subsection}{\numberline {4.3}Limitations}{29}{subsection.4.3}%
+\contentsline {subsection}{\numberline {4.3}Limitations}{30}{subsection.4.3}%
 \contentsline {subsection}{\numberline {4.4}Future Work}{30}{subsection.4.4}%
-\contentsline {subsection}{\numberline {4.5}Conclusion}{30}{subsection.4.5}%
+\contentsline {subsection}{\numberline {4.5}Conclusion}{31}{subsection.4.5}%
 \contentsline {section}{\numberline {A}Reproducing All Results}{32}{appendix.A}%

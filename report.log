@@ -1,4 +1,4 @@
-This is pdfTeX, Version 3.141592653-2.6-1.40.29 (MiKTeX 26.2) (preloaded format=pdflatex 2026.3.15)  18 MAR 2026 07:35
+This is pdfTeX, Version 3.141592653-2.6-1.40.29 (MiKTeX 26.2) (preloaded format=pdflatex 2026.3.15)  18 MAR 2026 16:19
 entering extended mode
  restricted \write18 enabled.
  file:line:error style messages enabled.
@@ -723,18 +723,18 @@ File: ./images/hil_rf_feature_importance.png Graphic file (type png)
 Package pdftex.def Info: ./images/hil_rf_feature_importance.png  used on input line 751.
 (pdftex.def)             Requested size: 426.79135pt x 253.19824pt.
  [20]
-<./images/hil_feature_distributions.png, id=347, 1010.3346pt x 732.336pt>
-File: ./images/hil_feature_distributions.png Graphic file (type png)
-<use ./images/hil_feature_distributions.png>
-Package pdftex.def Info: ./images/hil_feature_distributions.png  used on input line 762.
-(pdftex.def)             Requested size: 426.79135pt x 309.35577pt.
+<./images/hil_feature_distribution.png, id=347, 1012.2618pt x 732.336pt>
+File: ./images/hil_feature_distribution.png Graphic file (type png)
+<use ./images/hil_feature_distribution.png>
+Package pdftex.def Info: ./images/hil_feature_distribution.png  used on input line 762.
+(pdftex.def)             Requested size: 426.79135pt x 308.76352pt.
  [21 <./images/hil_rf_feature_importance.png>]
-<./images/hil_isolation_forest_score.png, id=356, 867.24pt x 289.08pt>
+<./images/hil_isolation_forest_score.png, id=356, 859.5312pt x 279.9258pt>
 File: ./images/hil_isolation_forest_score.png Graphic file (type png)
 <use ./images/hil_isolation_forest_score.png>
 Package pdftex.def Info: ./images/hil_isolation_forest_score.png  used on input line 796.
-(pdftex.def)             Requested size: 426.79135pt x 142.26357pt.
- [22 <./images/hil_feature_distributions.png>]
+(pdftex.def)             Requested size: 426.79135pt x 138.99722pt.
+ [22 <./images/hil_feature_distribution.png>]
 <./images/hil_rf_confusion_matrix.png, id=364, 415.3116pt x 352.1958pt>
 File: ./images/hil_rf_confusion_matrix.png Graphic file (type png)
 <use ./images/hil_rf_confusion_matrix.png>
@@ -764,32 +764,39 @@ File: ./images/hil_lstm_training.png Graphic file (type png)
 Package pdftex.def Info: ./images/hil_lstm_training.png  used on input line 907.
 (pdftex.def)             Requested size: 426.79135pt x 138.99722pt.
  [26 <./images/hil_rfr_feature_importance.png>]
-Overfull \hbox (6.38959pt too wide) in paragraph at lines 929--929
+<./images/hil_lstm_confusion_matrix.png, id=399, 415.3116pt x 352.1958pt>
+File: ./images/hil_lstm_confusion_matrix.png Graphic file (type png)
+<use ./images/hil_lstm_confusion_matrix.png>
+Package pdftex.def Info: ./images/hil_lstm_confusion_matrix.png  used on input line 916.
+(pdftex.def)             Requested size: 298.75264pt x 253.36581pt.
+
+Overfull \hbox (6.38959pt too wide) in paragraph at lines 941--941
 []|\T1/lmr/bx/n/12 (-20) Accuracy| 
  []
 
 
-Underfull \hbox (badness 10000) in paragraph at lines 929--929
+Underfull \hbox (badness 10000) in paragraph at lines 941--941
 []|\T1/lmr/bx/n/12 (+20) Macro
  []
 
-<./images/hil_model_comparison.png, id=399, 498.1812pt x 351.714pt>
+[27 <./images/hil_lstm_training.png> <./images/hil_lstm_confusion_matrix.png>]
+<./images/hil_model_comparison.png, id=408, 498.1812pt x 351.714pt>
 File: ./images/hil_model_comparison.png Graphic file (type png)
 <use ./images/hil_model_comparison.png>
-Package pdftex.def Info: ./images/hil_model_comparison.png  used on input line 940.
+Package pdftex.def Info: ./images/hil_model_comparison.png  used on input line 952.
 (pdftex.def)             Requested size: 362.77525pt x 256.12656pt.
-[27 <./images/hil_lstm_training.png>] [28 <./images/hil_model_comparison.png>] [29] [30] [31]
-Overfull \hbox (41.11377pt too wide) in paragraph at lines 1125--1127
+ [28 <./images/hil_model_comparison.png>] [29] [30] [31]
+Overfull \hbox (41.11377pt too wide) in paragraph at lines 1148--1150
 \T1/lmr/m/n/12 (-20) This cre-ates \T1/lmtt/m/n/12 hil_synthetic_sensor_data.csv \T1/lmr/m/n/12 (-20) and \T1/lmtt/m/n/12 hil_sensor_visualization.png\T1/lmr/m/n/12 (-20) . 
  []
 
 
-Overfull \hbox (34.61026pt too wide) in paragraph at lines 1135--1141
+Overfull \hbox (34.61026pt too wide) in paragraph at lines 1158--1164
 []\T1/lmr/m/n/12 (-20) Export UML di-a-grams for in-clu-sion in this PDF: Open \T1/lmtt/m/n/12 architecture_class.mermaid
  []
 
 
-Overfull \hbox (77.13306pt too wide) in paragraph at lines 1135--1141
+Overfull \hbox (77.13306pt too wide) in paragraph at lines 1158--1164
 \T1/lmtt/m/n/12 predictive_maintenance_architecture.png \T1/lmr/m/n/12 (-20) and \T1/lmtt/m/n/12 predictive_maintenance_runtime.png
  []
 
@@ -802,17 +809,17 @@ Package rerunfilecheck Info: File `report.out' has not changed.
 (rerunfilecheck)             Checksum: 30AA013B18E16A0355B062DEFBDD87EE;7404.
  ) 
 Here is how much of TeX's memory you used:
- 20790 strings out of 467867
- 394567 string characters out of 5417366
- 823510 words of memory out of 5000000
- 49135 multiletter control sequences out of 15000+600000
+ 20801 strings out of 467867
+ 394978 string characters out of 5417366
+ 823890 words of memory out of 5000000
+ 49145 multiletter control sequences out of 15000+600000
  694425 words of font info for 168 fonts, out of 8000000 for 9000
  1141 hyphenation exceptions out of 8191
  75i,11n,79p,1241b,1374s stack positions out of 10000i,1000n,20000p,200000b,200000s
 <C:/Users/A476078/AppData/Local/Programs/MiKTeX/fonts/type1/public/lm/lmbx10.pfb><C:/Users/A476078/AppData/Local/Programs/MiKTeX/fonts/type1/public/lm/lmbx12.pfb><C:/Users/A476078/AppData/Local/Programs/MiKTeX/fonts/type1/public/lm/lmex10.pfb><C:/Users/A476078/AppData/Local/Programs/MiKTeX/fonts/type1/public/lm/lmmi12.pfb><C:/Users/A476078/AppData/Local/Programs/MiKTeX/fonts/type1/public/lm/lmmi8.pfb><C:/Users/A476078/AppData/Local/Programs/MiKTeX/fonts/type1/public/lm/lmr10.pfb><C:/Users/A476078/AppData/Local/Programs/MiKTeX/fonts/type1/public/lm/lmr12.pfb><C:/Users/A476078/AppData/Local/Programs/MiKTeX/fonts/type1/public/lm/lmr8.pfb><C:/Users/A476078/AppData/Local/Programs/MiKTeX/fonts/type1/public/lm/lmri12.pfb><C:/Users/A476078/AppData/Local/Programs/MiKTeX/fonts/type1/public/lm/lmsy10.pfb><C:/Users/A476078/AppData/Local/Programs/MiKTeX/fonts/type1/public/lm/lmsy8.pfb><C:/Users/A476078/AppData/Local/Programs/MiKTeX/fonts/type1/public/lm/lmtt10.pfb><C:/Users/A476078/AppData/Local/Programs/MiKTeX/fonts/type1/public/lm/lmtt12.pfb>
-Output written on report.pdf (33 pages, 2261253 bytes).
+Output written on report.pdf (33 pages, 2292198 bytes).
 PDF statistics:
- 549 PDF objects out of 1000 (max. 8388607)
- 126 named destinations out of 1000 (max. 500000)
- 38292 words of extra memory for PDF output out of 42996 (max. 10000000)
+ 553 PDF objects out of 1000 (max. 8388607)
+ 127 named destinations out of 1000 (max. 500000)
+ 38297 words of extra memory for PDF output out of 42996 (max. 10000000)
 
