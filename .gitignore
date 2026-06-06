@@ -75,7 +75,7 @@ models/*.joblib
 *.pth
 
 # Data files (uncomment if datasets should not be tracked)
-# *.csv
+*.csv
 
 # Logs
 *.log
